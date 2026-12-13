@@ -2,6 +2,10 @@
 
 Earlier versions, from 0.1.6 (public on 5 December 2026), are in the git history.
 
+## 0.3.24
+
+The track on the map shows only the current clean, or the last one. The add-on cleared the collected path only when a clean was started with the robot's plain start command, so room cleans and starts from Home Assistant added to the old track. Now it starts again whenever a new task begins, however it was started. Right after an add-on restart in the middle of a task, the track is kept.
+
 ## 0.3.23
 
 The track on the map is drawn right. A real path showed the letters' meaning: `S` starts a line, a lower-case letter is a point on the map (the long lanes), any other upper-case letter a short step from the last point (the turns); the values are millimetres. Before, the steps were read as points, which drew lines to the dock and off the map. The temporary `path_text` attribute of 0.3.22 is gone.

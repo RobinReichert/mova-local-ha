@@ -277,3 +277,19 @@ def test_select_saved_map_before_room_clean(tmp_path, monkeypatch, map_id):
         finally:
             await cmd.stop()
     run(go())
+
+
+def test_the_track_starts_again_with_every_new_task(monkeypatch):
+    """However a task starts (app, HA, schedule, room clean), the path is cleared once; not mid-task after a restart."""
+    d, _ = _tick_discovery(monkeypatch)
+    cleared = []
+    d.forward.clear_path = lambda: cleared.append(1)
+    states = iter([True, True, False, False, True, True, False, True])
+    monkeypatch.setattr(discovery.ent, "task_open", lambda c: next(states))
+    monkeypatch.setattr(discovery.ent, "on_dock", lambda c: False)
+    seen = []
+    for _ in range(8):
+        n = len(cleared)
+        d._map_states(BASE, {}, {})
+        seen.append(len(cleared) - n)
+    assert seen == [0, 0, 0, 0, 1, 0, 0, 1]  # the first True is a restart mid-task: kept

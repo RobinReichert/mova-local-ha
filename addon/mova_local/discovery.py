@@ -113,6 +113,7 @@ class Discovery:
         self.cfg, self.broker, self.robot, self.store, self.extras, self.voices = cfg, broker, robot, store, extras, voices
         self.forward = forward  # saved map (upload /9) and newest live frame (ENTITIES §6)
         self._map = (None, None)  # (saved-map Frame, SavedMap or None built from it)
+        self._task_seen = None  # task_open at the last state publish; None until the first one
         self._cleaning, self._quiet_since, self._seen = False, 0.0, None  # §6.4 map request timing
         self._packs = []  # voice catalogue as of the last configs(): the select's options
         self._resend = False  # republish the select state after an install (EXTRAS §5.2 step 6)
@@ -394,6 +395,11 @@ class Discovery:
         """Camera image, attributes and availability into out; returns (room under the robot, vacuum segments)."""
         saved, live = self.saved(), self.forward.live if self.forward is not None else None
         dock, task = ent.on_dock(c), ent.task_open(c)
+        # A new task, however it was started (app, HA, a schedule, a room clean): the track starts again, so the map
+        # shows only the current or the last clean. Not on the first look after a restart: that may be mid-task.
+        if self._task_seen is False and task and self.forward is not None:
+            self.forward.clear_path()
+        self._task_seen = bool(task)
         room, segments = None, NO_SEGMENTS
         out[f"{base}/avail/map"] = b"offline"
         if saved is not None:
