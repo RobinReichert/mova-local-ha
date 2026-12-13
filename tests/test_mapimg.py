@@ -386,7 +386,8 @@ def test_camera_vacuum_and_sensor_attributes():
     f1 = live(robot=(LEFT + 2 * GRID + 10, TOP + 2 * GRID + 10, 0), tail=tail)
     a1 = mapimg.camera_attributes(m, f1, on_dock=False, task_open=True)
     assert set(a1) == {"rooms", "calibration_points", "vacuum_position", "charger_position",
-                       "completed_segments", "pending_segments", "updated_at", "map_id", "path"}
+                       "completed_segments", "pending_segments", "updated_at", "map_id", "path",
+                       "path_text"}
     assert a1["completed_segments"] == [A_ID] and a1["pending_segments"] == [B_ID] and a1["map_id"] == 3
     json.dumps(a1)  # publishable as is
     f2 = live(robot=(LEFT + 6 * GRID, TOP + GRID + 5, 90), tail=tail)
@@ -461,3 +462,9 @@ def test_camera_attributes_carry_the_path():
     attrs = mapimg.camera_attributes(m, None, True, False, f"M{LEFT + 60},{TOP + 60}L{LEFT + 200},{TOP + 60}")
     assert attrs["path"] == [[LEFT + 60, TOP + 60, LEFT + 200, TOP + 60]]
     assert mapimg.camera_attributes(m, None, True, False)["path"] == []
+
+
+def test_camera_attributes_carry_the_start_of_the_raw_path():
+    m = mapimg.build(make_frame("A"), "A")
+    assert mapimg.camera_attributes(m, None, True, False, "M1,2L3,4")["path_text"] == "M1,2L3,4"
+    assert len(mapimg.camera_attributes(m, None, True, False, "L1,1" * 1000)["path_text"]) == mapimg.PATH_TEXT

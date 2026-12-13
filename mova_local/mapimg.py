@@ -387,6 +387,7 @@ def current_room(saved, pos):
 
 # ---------- path ----------
 
+PATH_TEXT = 1500  # characters of the raw path in the temporary `path_text` attribute
 PATH_POINTS = 1500  # at most this many points in the `path` attribute (about 20 kB of JSON)
 _PATH_CMD = re.compile(r"([A-Za-z])(-?\d+),(-?\d+)")
 
@@ -462,7 +463,9 @@ def camera_attributes(saved, live, on_dock, task_open, path=""):
     return {"rooms": saved.rooms, "calibration_points": saved.calibration,
             "vacuum_position": vacuum_position(saved, live, on_dock), "charger_position": saved.charger,
             "completed_segments": completed, "pending_segments": pending,
-            "updated_at": saved.updated_at, "map_id": saved.map_id, "path": _path_cached(saved, path)}
+            "updated_at": saved.updated_at, "map_id": saved.map_id, "path": _path_cached(saved, path),
+            # temporary, to learn the path format from a real robot (the letters' meaning is not known yet)
+            "path_text": (path or "")[:PATH_TEXT]}
 
 
 _path_memo = [None, None]
