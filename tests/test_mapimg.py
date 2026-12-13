@@ -386,7 +386,7 @@ def test_camera_vacuum_and_sensor_attributes():
     f1 = live(robot=(LEFT + 2 * GRID + 10, TOP + 2 * GRID + 10, 0), tail=tail)
     a1 = mapimg.camera_attributes(m, f1, on_dock=False, task_open=True)
     assert set(a1) == {"rooms", "calibration_points", "vacuum_position", "charger_position",
-                       "completed_segments", "pending_segments", "updated_at", "map_id"}
+                       "completed_segments", "pending_segments", "updated_at", "map_id", "path"}
     assert a1["completed_segments"] == [A_ID] and a1["pending_segments"] == [B_ID] and a1["map_id"] == 3
     json.dumps(a1)  # publishable as is
     f2 = live(robot=(LEFT + 6 * GRID, TOP + GRID + 5, 90), tail=tail)
@@ -431,3 +431,33 @@ def test_camera_drops_hidden_rooms_but_the_map_page_keeps_them():
     kept, dropped = mapimg.build(frame, "A"), mapimg.build(frame, "A", drop_hidden=True)
     assert kept.png != dropped.png and dropped.rooms[str(B_ID)]["hidden"] is True
     assert mapimg.build(make_frame("A"), "A", drop_hidden=True).png == mapimg.build(make_frame("A"), "A").png
+
+
+def test_path_is_parsed_into_lines():
+    assert mapimg.parse_path("M1,2L3,4l1,1M10,10L11,11") == [[(1, 2), (3, 4), (4, 5)], [(10, 10), (11, 11)]]
+    assert mapimg.parse_path("") == [] and mapimg.parse_path(None) == [] and mapimg.parse_path("M1,2") == []
+    assert mapimg.parse_path("junk M5,5 ??L6,-6") == [[(5, 5), (6, -6)]]
+
+
+def test_path_attribute_picks_the_unit_that_fits_the_map():
+    m = mapimg.build(make_frame("A"), "A")  # map spans x LEFT..LEFT+W*GRID, y TOP..TOP+H*GRID (mm)
+    mm = f"M{LEFT + 60},{TOP + 60}L{LEFT + 200},{TOP + 60}L{LEFT + 200},{TOP + 200}"
+    cm = f"M{(LEFT + 60) // 10},{(TOP + 60) // 10}L{(LEFT + 200) // 10},{(TOP + 60) // 10}"
+    assert mapimg.path_attribute(m, mm) == [[LEFT + 60, TOP + 60, LEFT + 200, TOP + 60, LEFT + 200, TOP + 200]]
+    assert mapimg.path_attribute(m, cm) == [[LEFT + 60, TOP + 60, LEFT + 200, TOP + 60]]
+    assert mapimg.path_attribute(m, "") == []
+
+
+def test_path_attribute_is_thinned():
+    m = mapimg.build(make_frame("A"), "A")
+    straight = "M0,0" + "".join(f"L{x},0" for x in range(1, 400))  # a straight line keeps its two ends
+    assert mapimg.path_attribute(m, straight) in ([[0, 0, 399, 0]], [[0, 0, 3990, 0]])
+    zigzag = "M0,0" + "".join(f"L{i * 300},{(i % 2) * 300}" for i in range(1, 4000))
+    assert sum(len(ln) // 2 for ln in mapimg.path_attribute(m, zigzag)) <= mapimg.PATH_POINTS
+
+
+def test_camera_attributes_carry_the_path():
+    m = mapimg.build(make_frame("A"), "A")
+    attrs = mapimg.camera_attributes(m, None, True, False, f"M{LEFT + 60},{TOP + 60}L{LEFT + 200},{TOP + 60}")
+    assert attrs["path"] == [[LEFT + 60, TOP + 60, LEFT + 200, TOP + 60]]
+    assert mapimg.camera_attributes(m, None, True, False)["path"] == []

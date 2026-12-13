@@ -6,6 +6,7 @@ Pure: no I/O, no logging of map values. Layout tables follow Tasshack dreame-vac
 import base64
 import binascii
 import json
+import re
 import struct
 import zlib
 from dataclasses import dataclass
@@ -384,12 +385,95 @@ def current_room(saved, pos):
     return min(inside)[1] if inside else None
 
 
-def camera_attributes(saved, live, on_dock, task_open):
+# ---------- path ----------
+
+PATH_POINTS = 1500  # at most this many points in the `path` attribute (about 20 kB of JSON)
+_PATH_CMD = re.compile(r"([A-Za-z])(-?\d+),(-?\d+)")
+
+
+def parse_path(text):
+    """The robot's path string from the live frames' `tr` (`M1,2L3,4l5,6`) as lines: [[(x, y), ...], ...].
+    M starts a new line (the robot moved without cleaning), any other upper-case letter draws to the point, a
+    lower-case one draws relative to the last point. Units as sent (see path_scale)."""
+    lines, x, y = [], 0, 0
+    for op, a, b in _PATH_CMD.findall(text or ""):
+        a, b = int(a), int(b)
+        if op.islower():
+            x, y = x + a, y + b
+        else:
+            x, y = a, b
+        if op in "Mm" or not lines:
+            lines.append([(x, y)])
+        else:
+            lines[-1].append((x, y))
+    return [ln for ln in lines if len(ln) > 1]
+
+
+def path_scale(saved, lines):
+    """1 or 10: the robot's path units against the map (mm). inferred: other integrations read them as cm;
+    the scale that puts more points inside the map wins, so either unit draws in the right place."""
+    x0, y0 = saved.left, saved.top
+    x1, y1 = x0 + saved.width * saved.grid, y0 + saved.height * saved.grid
+    pts = [p for ln in lines for p in ln[:: max(1, sum(map(len, lines)) // 400)]]
+
+    def inside(k):
+        return sum(x0 <= x * k <= x1 and y0 <= y * k <= y1 for x, y in pts)
+    return 10 if inside(10) > inside(1) else 1
+
+
+def _simplify(points, tol):
+    """Ramer-Douglas-Peucker: drop points closer than tol to the line between their neighbours."""
+    if len(points) < 3:
+        return list(points)
+    keep, stack = {0, len(points) - 1}, [(0, len(points) - 1)]
+    while stack:
+        i, j = stack.pop()
+        (ax, ay), (bx, by) = points[i], points[j]
+        dx, dy, far, at = bx - ax, by - ay, -1.0, None
+        norm = (dx * dx + dy * dy) ** 0.5
+        for k in range(i + 1, j):
+            px, py = points[k]
+            d = abs(dy * (px - ax) - dx * (py - ay)) / norm if norm else ((px - ax) ** 2 + (py - ay) ** 2) ** 0.5
+            if d > far:
+                far, at = d, k
+        if at is not None and far > tol:
+            keep.add(at)
+            stack += [(i, at), (at, j)]
+    return [points[k] for k in sorted(keep)]
+
+
+def path_attribute(saved, text):
+    """The `path` attribute: lines of robot millimetres, flat [x0, y0, x1, y1, ...] each, thinned to PATH_POINTS."""
+    lines = parse_path(text)
+    if not lines:
+        return []
+    k = path_scale(saved, lines)
+    lines = [[(x * k, y * k) for x, y in ln] for ln in lines]
+    tol = saved.grid / 2
+    while True:
+        out = [p for p in (_simplify(ln, tol) for ln in lines) if len(p) > 1]
+        if sum(map(len, out)) <= PATH_POINTS or tol > 100 * saved.grid:
+            return [[c for pt in ln for c in pt] for ln in out]
+        tol *= 2
+
+
+def camera_attributes(saved, live, on_dock, task_open, path=""):
     completed, pending = segments(live, task_open)
     return {"rooms": saved.rooms, "calibration_points": saved.calibration,
             "vacuum_position": vacuum_position(saved, live, on_dock), "charger_position": saved.charger,
             "completed_segments": completed, "pending_segments": pending,
-            "updated_at": saved.updated_at, "map_id": saved.map_id}
+            "updated_at": saved.updated_at, "map_id": saved.map_id, "path": _path_cached(saved, path)}
+
+
+_path_memo = [None, None]
+
+
+def _path_cached(saved, text):
+    """path_attribute, worked out again only when the path text or the map changes (it is published often)."""
+    key = (saved.map_id, saved.left, saved.top, saved.grid, saved.width, saved.height, text)
+    if _path_memo[0] != key:
+        _path_memo[:] = [key, path_attribute(saved, text)]
+    return _path_memo[1]
 
 
 def vacuum_attributes(saved, live, on_dock, task_open):

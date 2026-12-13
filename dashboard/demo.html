@@ -42,6 +42,19 @@ const CALIBRATION = [
   { vacuum: { x: 0, y: 1000 }, map: { x: 0, y: 250 } },
 ];
 
+// A made-up track (camera attribute `path`: lines of robot mm): from the dock through the kitchen, then lanes in the
+// living room; the robot is at its end while cleaning.
+function lanes(x0, x1, y0, y1, step) {
+  const out = [];
+  for (let y = y0, i = 0; y <= y1; y += step, i++) out.push(...(i % 2 ? [x1, y, x0, y] : [x0, y, x1, y]));
+  return out;
+}
+const PATH = [
+  [4800, 4000, 5000, 4500, 6200, 4500, 6200, 5300, 4800, 5300, 4800, 4800, 6000, 4800],
+  lanes(400, 2900, 3700, 5100, 280),
+];
+const ROBOT_AT = { x: 2900, y: 5100, a: 90 };
+
 function base() {
   const s = {};
   const put = (id, state, attributes = {}, changed = 600) =>
@@ -61,7 +74,7 @@ function base() {
   put(`select.${P}_cleaning_route`, "standard", { options: ["quick", "standard"] });
   put(`select.${P}_mop_temperature`, "normal", { options: ["normal", "warm"] });
   put(`camera.${P}_map`, "idle", { entity_picture: "demo-map.svg", updated_at: ago(600), rooms: ROOMS, calibration_points: CALIBRATION,
-    completed_segments: null, pending_segments: null });
+    completed_segments: null, pending_segments: null, path: PATH, vacuum_position: null });
   return s;
 }
 
@@ -75,7 +88,7 @@ const SCENARIOS = {
     s[`sensor.${P}_battery_level`].state = "74";
     s[`sensor.${P}_cleaning_progress`].state = "38";
     s[`sensor.${P}_current_room`].state = "Living room";
-    Object.assign(s[`camera.${P}_map`].attributes, { completed_segments: [2], pending_segments: [1, 4] });
+    Object.assign(s[`camera.${P}_map`].attributes, { completed_segments: [2], pending_segments: [1, 4], vacuum_position: ROBOT_AT });
     for (const k of ["cleangenius", "mop_pad_humidity", "cleaning_route"]) s[`select.${P}_${k}`].state = "unavailable";
     return s;
   },

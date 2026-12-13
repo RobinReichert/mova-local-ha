@@ -19,6 +19,7 @@
     check: '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
     close: '<path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     battery: '<rect x="8" y="4" width="8" height="17" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="10" y="2.5" width="4" height="2" rx=".5" fill="currentColor"/>',
+    track: '<path d="M6 19c0-3 3-4 6-4s6-1 6-4-3-4-6-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="0.1 3.6"/><circle cx="6" cy="19" r="2" fill="currentColor"/><circle cx="12" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/>',
     alert: '<path d="M12 3 2 20h20z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.2" fill="currentColor"/>',
   };
   // Option labels for the selects (ENTITIES §5.4); keys are the select options.
@@ -166,6 +167,7 @@
       this._sig = null;
       this._rooms = this._rooms || [];
       this._repeats = this._repeats || 1;
+      try { this._track = localStorage.getItem("mova-vacuum-card-track") !== "off"; } catch (_) { this._track = true; }
       if (!this.shadowRoot) {
         this.attachShadow({ mode: "open" });
         this.shadowRoot.addEventListener("click", (e) => this._onClick(e));
@@ -368,11 +370,36 @@
           pick.style.display = "block";
         }
       }
+      this._drawTrack(f, mask.w, mask.h, vac);
       const labels = this.shadowRoot.querySelector(".labels");
       if (labels) {
         labels.innerHTML = points.filter((p) => !p.hidden && p.px >= 0 && p.py >= 0 && p.px <= mask.w && p.py <= mask.h).map((p) =>
           `<span class="rlabel ${lit.has(p.id) ? "on" : ""}" style="left:${(p.px / mask.w) * 100}%;top:${(p.py / mask.h) * 100}%">${esc(p.name)}</span>`).join("");
       }
+    }
+
+    // The robot's track (camera attribute `path`: lines of robot mm) and, away from the dock, the robot itself.
+    _drawTrack(f, w, h, vac) {
+      const svg = this.shadowRoot.querySelector("svg.trail");
+      if (!svg) return;
+      const attrs = this._st(this._id("camera", "map"))?.attributes || {};
+      svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+      svg.setAttribute("preserveAspectRatio", "none");
+      let out = "";
+      if (this._track && Array.isArray(attrs.path)) {
+        for (const ln of attrs.path) {
+          if (!Array.isArray(ln) || ln.length < 4) continue;
+          const pts = [];
+          for (let i = 0; i + 1 < ln.length; i += 2) pts.push(f(ln[i], ln[i + 1]).map((v) => v.toFixed(1)).join(","));
+          out += `<polyline points="${pts.join(" ")}"/>`;
+        }
+      }
+      const pos = attrs.vacuum_position;
+      if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y) && vac.state !== "docked") {
+        const [x, y] = f(pos.x, pos.y);
+        out += `<circle class="bot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(Math.max(w, h) / 70).toFixed(1)}"/>`;
+      }
+      svg.innerHTML = out;
     }
 
     _roomAt(e, el) {
@@ -425,6 +452,11 @@
           break;
         }
         case "rooms-clear": this._rooms = []; this._render(); break;
+        case "track":
+          this._track = !this._track;
+          try { localStorage.setItem("mova-vacuum-card-track", this._track ? "on" : "off"); } catch (_) { /* private mode */ }
+          this._render();
+          break;
         case "repeats": this._repeats = Math.min(3, Math.max(1, this._repeats + Number(el.dataset.step))); this._render(); break;
         case "pause": this._call("vacuum", "pause", { entity_id }); break;
         case "open": this._modal = el.dataset.modal; this._render(); break;
@@ -535,8 +567,13 @@
         const sep = map.attributes.entity_picture.includes("?") ? "&" : "?";
         const src = `${map.attributes.entity_picture}${sep}v=${encodeURIComponent(map.attributes.updated_at || "")}`;
         const smooth = this._smooth?.src === src && this._smooth.url; // already smoothed: no flash of the square map
-        return `<div class="hero map"><div class="map-wrap" data-action="map">
-            <img id="mapimg" src="${esc(smooth || src)}" ${smooth ? `data-orig="${esc(src)}"` : ""} alt="Floor plan"><div class="hl"></div><div class="pick"></div><div class="labels"></div></div>${badge}</div>`;
+        const path = Array.isArray(map.attributes.path) && map.attributes.path.length;
+        const running = ["cleaning", "paused", "returning"].includes(vac.state);
+        const trackBtn = path ? `<button class="trackbtn ${this._track ? "on" : ""}" data-action="track" aria-pressed="${this._track}"
+            title="${this._track ? "Hide" : "Show"} the track of the ${running ? "current" : "last"} clean">${icon("track", 20)}</button>` : "";
+        const tools = trackBtn ? `<div class="maptools">${trackBtn}</div>` : "";
+        return `<div class="hero map">${tools}<div class="map-wrap" data-action="map">
+            <img id="mapimg" src="${esc(smooth || src)}" ${smooth ? `data-orig="${esc(src)}"` : ""} alt="Floor plan"><div class="hl"></div><div class="pick"></div><svg class="trail" aria-hidden="true"></svg><div class="labels"></div></div>${badge}</div>`;
       }
       return `<div class="hero">${ROBOT_SVG}${badge}</div>`;
     }
@@ -757,6 +794,17 @@
     .rlabel { position: absolute; transform: translate(-50%, -50%); padding: 2px 8px; border-radius: 999px; font-size: 12px; white-space: nowrap;
               background: color-mix(in srgb, var(--card-background-color, #fff) 85%, transparent); color: var(--mvc-fg); }
     .rlabel.on { background: var(--mvc-accent); color: var(--text-primary-color, #fff); font-weight: 500; }
+    svg.trail { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+    svg.trail polyline { fill: none; stroke: var(--mvc-fg); stroke-opacity: .45; stroke-width: 1.4; stroke-linejoin: round;
+                         stroke-linecap: round; vector-effect: non-scaling-stroke; }
+    svg.trail .bot { fill: var(--primary-color, #03a9f4); stroke: var(--card-background-color, #fff); stroke-width: 2.5;
+                       vector-effect: non-scaling-stroke; }
+    .hero.map { flex-direction: column; align-items: center; }
+    .maptools { align-self: stretch; display: flex; justify-content: flex-end; margin: -6px 0 6px; }
+    .trackbtn { width: 36px; height: 36px; border-radius: 50%; border: 0; display: grid;
+                place-items: center; cursor: pointer; color: var(--mvc-fg); opacity: .55; line-height: 0;
+                background: color-mix(in srgb, var(--card-background-color, #fff) 85%, transparent); }
+    .trackbtn.on { opacity: 1; color: var(--primary-color, #03a9f4); }
     .badge { position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px;
              background: var(--card-background-color, #fff); box-shadow: 0 1px 4px rgba(0,0,0,.15); font-size: 14px; font-weight: 500; white-space: nowrap; }
     .actions, .sheet-buttons { display: flex; gap: 12px; margin-top: 20px; }

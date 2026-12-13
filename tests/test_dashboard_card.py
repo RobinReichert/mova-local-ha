@@ -41,6 +41,7 @@ def test_send_commands_are_in_the_command_table():
 
 def test_map_attributes_the_card_reads_exist():
     source = (Path(ent.__file__).parent / "mapimg.py").read_text()
-    for attr in ("rooms", "calibration_points", "completed_segments", "pending_segments", "updated_at"):
+    for attr in ("rooms", "calibration_points", "completed_segments", "pending_segments", "updated_at", "path",
+                 "vacuum_position"):
         assert f'"{attr}"' in source, attr
         assert attr in CARD, attr

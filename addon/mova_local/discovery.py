@@ -400,7 +400,8 @@ class Discovery:
             name, attributes = mapimg.current_room_sensor(saved, live, dock)
             room = None if name is None else (attributes["room_id"], name)
             segments = mapimg.vacuum_attributes(saved, live, dock, task)
-            out[f"{base}/camera/map/attributes"] = _json(mapimg.camera_attributes(saved, live, dock, task))
+            path = self.forward.path if self.forward is not None else ""  # current clean, else the last one
+            out[f"{base}/camera/map/attributes"] = _json(mapimg.camera_attributes(saved, live, dock, task, path))
             if len(saved.png) <= IMAGE_MAX:  # the session's sent-dedupe publishes it again only when the bytes change
                 out[f"{base}/camera/map/image"] = saved.png
                 out[f"{base}/avail/map"] = b"online"

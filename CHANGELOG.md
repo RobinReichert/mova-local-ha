@@ -2,6 +2,10 @@
 
 Earlier versions, from 0.1.6 (public on 5 December 2026), are in the git history.
 
+## 0.3.21
+
+The map camera has a `path` attribute: the robot's track of the current clean, or of the last one, in robot millimetres, thinned to at most 1,500 points. The add-on already collected this path from the live map frames; now Home Assistant gets it too. The dashboard card draws it over the map, with a dot where the robot is, and a button on the map hides or shows it. The unit of the robot's path is not documented; the add-on reads it as millimetres or centimetres, whichever puts the path inside the map.
+
 ## 0.3.20
 
 The map camera's image leaves out rooms hidden in the app (or on the map page), with their own walls, whatever the room's shape; a wall shared with a shown room stays. The map page still shows hidden rooms, so they can be shown again there. The dashboard card no longer draws hidden rooms itself.

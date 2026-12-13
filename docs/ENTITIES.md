@@ -338,7 +338,7 @@ What the integration's `map.py` does, and what is taken:
 | Calibration points | used, own geometry, §6.6 |
 | `combinecleanedarea`, `combinenotcleanedarea` → completed and pending rooms | used, §6.5 |
 | `P`-frame pixel merge, live/saved map combination (`rism`), cleaned-area tint | skipped |
-| Path (`tr`), robot and charger icons, obstacles, furniture, carpets, no-go zones, virtual walls, thresholds, curtains, router | skipped: not in the image, not in the attributes |
+| Robot and charger icons, obstacles, furniture, carpets, no-go zones, virtual walls, thresholds, curtains, router | skipped: not in the image, not in the attributes |
 | Map rotation (`mra`), colour schemes, crop and padding, text and icon rendering | skipped: the image is unrotated; calibration stays consistent |
 | Saved-map list, recovery maps, history maps, Wi-Fi map, map editing | skipped |
 | AES-encrypted frames (`,<key>` suffix) | refused as today (`frames.decode` raises); the map then stays on its last image |
@@ -384,6 +384,7 @@ Attributes of `camera.<P>_map` (the page reads all of these) [observed keys]:
 | `completed_segments`, `pending_segments` | lists of room ids: the one-element items of tail `combinecleanedarea` and `combinenotcleanedarea` of the newest live frame [Tasshack: `_split_combined_areas`]; null when no task is open |
 | `updated_at` | ISO time of the last **image** change. The page reloads the image when this changes, so pose updates must not touch it |
 | `map_id` | saved map id (header) |
+| `path` | the robot's path of the current clean, else of the last one: lines of robot mm, each flat `[x0, y0, x1, y1, ...]`. Parsed from the collected `tr` (PROTOCOL §4.5 step 4): `M` starts a line, other letters draw to the point, lower case relative. inferred: the unit is taken as mm or cm, whichever puts the path inside the map. Thinned (Ramer-Douglas-Peucker, from half a grid cell) to at most 1,500 points; `[]` when there is none |
 
 `vacuum.<P>` gets `completed_segments` and `current_segment` from the same model. `sensor.<P>_current_room` state = the room `name`; `room_icon` is a fixed `mdi:home-outline` [inferred; nobody reads it].
 

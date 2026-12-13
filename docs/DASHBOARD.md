@@ -51,7 +51,7 @@ All of them come from `discovery_set: all` ([ENTITIES.md](ENTITIES.md)); `<P>` i
 - `sensor.<P>_state`, `_battery_level`, `_error`, `_cleaning_progress`, `_current_room`.
 - `camera.<P>_map`:
   - the image;
-  - attributes: `rooms`, `calibration_points`, `completed_segments`, `pending_segments`, `updated_at`.
+  - attributes: `rooms`, `calibration_points`, `completed_segments`, `pending_segments`, `updated_at`, `path`, `vacuum_position`.
 
 A select the add-on marks unavailable shows read-only with the reason: CleanGenius on, cleaning in progress, or customized room cleaning set in the app.
 
@@ -66,6 +66,10 @@ Rooms hidden in the app or on the add-on's map page are left out: no name on the
 The card draws the map a little rounder than the add-on's image: each colour is softened by about half a map cell, so corners and stair steps on diagonal walls become smooth. Picking rooms works on the rounded picture.
 
 Rooms keep the add-on's colours, toned down to light see-through tints over the card background, so the map looks calm in light and dark themes alike. Walls are thin slate lines. Picked rooms are tinted in the theme's accent colour, and the other rooms fade.
+
+## Track
+
+The card draws the robot's track over the map: the current clean's while it runs, else the last clean's. Away from the dock a dot shows where the robot is. The round button in the map's top right corner hides or shows the track; the card remembers the choice in this browser. The track needs add-on 0.3.21 or later.
 
 ## Demo
 
