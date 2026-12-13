@@ -2,6 +2,10 @@
 
 Earlier versions, from 0.1.6 (public on 5 December 2026), are in the git history.
 
+## Unreleased
+
+New station card, `custom:mova-station-card`, in the same file as the cleaning card ([docs/DASHBOARD.md](docs/DASHBOARD.md)): what the station is doing (washing, drying with progress, emptying, draining), the clean and dirty water tanks, dust bag and detergent, and buttons for self clean, drying and emptying the bin. A test checks it names only sensors, states and buttons the add-on publishes. The add-on itself is unchanged.
+
 ## 0.3.24
 
 The track on the map shows only the current clean, or the last one. The add-on cleared the collected path only when a clean was started with the robot's plain start command, so room cleans and starts from Home Assistant added to the old track. Now it starts again whenever a new task begins, however it was started. Right after an add-on restart in the middle of a task, the track is kept.

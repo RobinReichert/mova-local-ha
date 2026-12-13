@@ -5,6 +5,11 @@
  *   entity: vacuum.mova_v50_ultra      # required
  *   prefix: mova_v50_ultra             # optional, default: the vacuum's object id
  *   show_map: true                     # optional, default true
+ *
+ * The same file has a station card to place next to it (supplies, what the station does, its buttons):
+ *
+ *   type: custom:mova-station-card
+ *   entity: vacuum.mova_v50_ultra      # required, the same vacuum
  */
 (() => {
   const VERSION = "0.1.0";
@@ -20,6 +25,13 @@
     close: '<path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     battery: '<rect x="8" y="4" width="8" height="17" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="10" y="2.5" width="4" height="2" rx=".5" fill="currentColor"/>',
     track: '<path d="M6 19c0-3 3-4 6-4s6-1 6-4-3-4-6-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="0.1 3.6"/><circle cx="6" cy="19" r="2" fill="currentColor"/><circle cx="12" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/>',
+    water: '<path d="M12 3.5c3 4 5.5 6.9 5.5 10a5.5 5.5 0 0 1-11 0c0-3.1 2.5-6 5.5-10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+    dirty: '<path d="M12 3.5c3 4 5.5 6.9 5.5 10a5.5 5.5 0 0 1-11 0c0-3.1 2.5-6 5.5-10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.2 14.5c1.2-.8 2.4.8 3.8 0s2.6-.8 3.8 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+    bag: '<path d="M7 7h10l1.5 13h-13z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.5 7V5.5a2.5 2.5 0 0 1 5 0V7" fill="none" stroke="currentColor" stroke-width="1.8"/>',
+    detergent: '<path d="M9 8h6v12H9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" rx="1"/><path d="M10.5 8V5h3v3M13.5 5h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    wash: '<path d="M4 15c2-1.5 4 1.5 6 0s4-1.5 6 0 3 1 4 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M8 5v5M12 4v6M16 5v5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    dry: '<path d="M5 9c2-2 4 2 6 0s4-2 6 0M5 14c2-2 4 2 6 0s4-2 6 0M5 19c2-2 4 2 6 0s4-2 6 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+    empty: '<path d="M12 4v10M8 10l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 17v2.5h14V17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     alert: '<path d="M12 3 2 20h20z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 10v4.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17.2" r="1.2" fill="currentColor"/>',
   };
   // Option labels for the selects (ENTITIES §5.4); keys are the select options.
@@ -885,10 +897,232 @@
     }
   `;
 
+
+  // ------------------------------------------------------------------------------------------------- station card
+  // Supplies: [sensor suffix, label, icon, {state: [text, ok]}]; a state not listed shows as it is, needing a look.
+  const SUPPLIES = [
+    ["clean_water_tank_status", "Clean water", "water",
+      { installed: ["OK", true], low_water: ["Low", false], not_installed: ["Not inserted", false] }],
+    ["dirty_water_tank_status", "Dirty water", "dirty",
+      { installed: ["OK", true], not_installed_or_full: ["Full or missing", false] }],
+    ["dust_bag_status", "Dust bag", "bag",
+      { installed: ["OK", true], check: ["Check", false], not_installed: ["Not inserted", false] }],
+    ["detergent_status", "Detergent", "detergent",
+      { installed: ["OK", true], low_detergent: ["Low", false], disabled: ["Off", true] }],
+  ];
+  // Station buttons: [button suffix, label, icon].
+  const STATION_BUTTONS = [["self_clean", "Self clean", "wash"], ["manual_drying", "Dry mop", "dry"],
+    ["start_auto_empty", "Empty bin", "empty"]];
+  const LOW_WATER = { no_water_left: "The clean water tank is empty", no_water_left_after_clean: "Refill the clean water tank",
+    no_water_for_clean: "Not enough water to clean", low_water: "Clean water is low", tank_not_installed: "Clean water tank not inserted" };
+
+  // The station drawing shows its state: water in the two tanks, the robot in its bay when docked, and what the
+  // station is doing (waves while drying, bubbles while washing, dust going up while emptying).
+  // tanks: {clean: "ok" | "low" | "missing", dirty: "ok" | "full"}; act: "drying" | "washing" | "emptying" | "".
+  function stationSvg({ clean, dirty, docked, act }) {
+    const tank = (x, level, cls) => { // a tank 42 wide, 56 high; level 0..1 of water
+      const h = Math.round(48 * level);
+      return `<rect class="st-tank ${level === null ? "missing" : ""}" x="${x}" y="18" width="42" height="56" rx="8"/>` +
+        (h ? `<rect class="${cls}" x="${x + 4}" y="${70 - h}" width="34" height="${h}" rx="5"/>` : "");
+    };
+    const cleanLevel = clean === "missing" ? null : clean === "low" ? 0.18 : 0.8;
+    const dirtyLevel = dirty === "full" ? 0.92 : 0.28;
+    const fx = act === "drying"
+      ? [0, 1, 2].map((i) => `<path class="st-fx dry" style="animation-delay:${i * 0.5}s"
+          d="M${80 + i * 20} 128c-4-5 4-8 0-13s4-8 0-13"/>`).join("")
+      : act === "washing"
+        ? [0, 1, 2, 3].map((i) => `<circle class="st-fx bubble" style="animation-delay:${i * 0.35}s"
+            cx="${74 + i * 17}" cy="140" r="${2.5 + (i % 2)}"/>`).join("")
+        : act === "emptying"
+          ? [0, 1, 2].map((i) => `<circle class="st-fx dust" style="animation-delay:${i * 0.4}s" cx="100" cy="120" r="2.5"/>`).join("")
+          : "";
+    return `
+    <svg class="station" viewBox="0 0 200 170" aria-hidden="true">
+      <ellipse class="robot-halo" cx="100" cy="158" rx="88" ry="10"/>
+      <rect class="st-body" x="46" y="8" width="108" height="150" rx="16"/>
+      ${tank(56, cleanLevel, "st-water")}
+      ${tank(102, dirtyLevel, dirty === "full" ? "st-dirty full" : "st-dirty")}
+      <rect class="st-slot" x="56" y="96" width="88" height="54" rx="10"/>
+      ${docked ? `<ellipse class="st-bot" cx="100" cy="138" rx="36" ry="9"/>` : ""}
+      ${fx}
+    </svg>`;
+  }
+
+  class MovaStationCard extends HTMLElement {
+    static getStubConfig(hass) { return MovaVacuumCard.getStubConfig(hass); }
+
+    setConfig(config) {
+      if (!config || typeof config.entity !== "string" || !config.entity.startsWith("vacuum.")) {
+        throw new Error("Set 'entity' to your MOVA vacuum, e.g. vacuum.mova_v50_ultra");
+      }
+      this._config = { ...config };
+      this._prefix = config.prefix || config.entity.slice("vacuum.".length);
+      this._sig = null;
+      if (!this.shadowRoot) {
+        this.attachShadow({ mode: "open" });
+        this.shadowRoot.addEventListener("click", (e) => this._onClick(e));
+      }
+      this._render();
+    }
+
+    getCardSize() { return 5; }
+
+    set hass(hass) {
+      this._hass = hass;
+      const sig = this._signature();
+      if (sig !== this._sig) {
+        this._sig = sig;
+        this._render();
+      }
+    }
+
+    _id(domain, suffix) { return `${domain}.${this._prefix}_${suffix}`; }
+    _st(id) { return this._hass?.states?.[id]; }
+    _ids() {
+      return [this._config.entity, ...["self_wash_base_status", "auto_empty_status", "station_drainage_status", "drying_progress",
+        "drying_left", "low_water_warning", ...SUPPLIES.map((x) => x[0])].map((k) => this._id("sensor", k)),
+        ...STATION_BUTTONS.map((b) => this._id("button", b[0]))];
+    }
+    _signature() {
+      if (!this._hass || !this._config) return null;
+      return JSON.stringify([Math.floor(Date.now() / 60000), ...this._ids().map((id) => {
+        const s = this._st(id);
+        return s ? [s.state, s.last_changed] : null;
+      })]);
+    }
+
+    _onClick(e) {
+      const el = e.target.closest("[data-action]");
+      if (!el || el.disabled) return;
+      if (el.dataset.action === "press") {
+        this._hass.callService("button", "press", { entity_id: el.dataset.entity }).catch((err) => {
+          this.dispatchEvent(new CustomEvent("hass-notification", {
+            bubbles: true, composed: true, detail: { message: `button.press failed: ${err?.message || err}` },
+          }));
+        });
+      } else if (el.dataset.action === "more-info") {
+        this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: el.dataset.entity } }));
+      }
+    }
+
+    _drawing(vac) {
+      const val = (k) => { const s = this._st(this._id("sensor", k)); return usable(s) ? s.state : null; };
+      const clean = val("clean_water_tank_status"), dirty = val("dirty_water_tank_status");
+      const wash = val("self_wash_base_status");
+      return {
+        clean: clean === "not_installed" ? "missing" : clean === "low_water" ? "low" : "ok",
+        dirty: dirty === "not_installed_or_full" ? "full" : "ok",
+        docked: vac.state === "docked" || ["washing", "drying", "paused", "clean_add_water"].includes(wash),
+        act: wash === "drying" ? "drying" : wash === "washing" || wash === "clean_add_water" ? "washing"
+          : val("auto_empty_status") === "active" ? "emptying" : "",
+      };
+    }
+
+    // What the station is doing: [big text, detail text, progress 0..100 or null].
+    _activity() {
+      const val = (k) => { const s = this._st(this._id("sensor", k)); return usable(s) ? s.state : null; };
+      const wash = val("self_wash_base_status"), empty = val("auto_empty_status"), drain = val("station_drainage_status");
+      if (wash === "drying") {
+        const pct = Number(val("drying_progress")), left = Number(val("drying_left"));
+        const parts = [Number.isFinite(pct) ? `${pct}%` : "", Number.isFinite(left) ? `${left} min left` : ""].filter(Boolean);
+        return ["Drying", parts.join(" · "), Number.isFinite(pct) ? pct : null];
+      }
+      if (wash === "washing" || wash === "clean_add_water") return ["Washing mop", wash === "clean_add_water" ? "Adding water" : "", null];
+      if (wash === "paused") return ["Washing paused", "", null];
+      if (wash === "returning" || wash === "returning_for_dry_mop") return ["Robot returning", "To wash or dry the mop", null];
+      if (wash === "returning_to_drain") return ["Robot returning", "To drain", null];
+      if (empty === "active") return ["Emptying", "Dust bin into the bag", null];
+      if (drain === "draining") return ["Draining", "", null];
+      const vac = this._st(this._config.entity);
+      if (!vac || vac.state === "unavailable") return ["Offline", "", null];
+      return ["Ready", vac.state === "docked" ? "Robot on the station" : "Robot away", null];
+    }
+
+    _render() {
+      if (!this.shadowRoot || !this._config) return;
+      if (!this._hass) {
+        this.shadowRoot.innerHTML = `<style>${STYLE}${STATION_STYLE}</style><ha-card><div class="pad">Loading…</div></ha-card>`;
+        return;
+      }
+      const vac = this._st(this._config.entity);
+      if (!vac) {
+        this.shadowRoot.innerHTML = `<style>${STYLE}${STATION_STYLE}</style><ha-card><div class="pad warn">Entity not found: ${esc(this._config.entity)}</div></ha-card>`;
+        return;
+      }
+      const [big, detail, pct] = this._activity();
+      const low = this._st(this._id("sensor", "low_water_warning"));
+      const warn = usable(low) && LOW_WATER[low.state];
+      const supplies = SUPPLIES.map(([key, label, ic, map]) => {
+        const st = this._st(this._id("sensor", key));
+        const known = usable(st) ? map[st.state] : null;
+        const [text, ok] = known || [usable(st) ? pretty(st.state) : "Unknown", !usable(st)];
+        return `<button class="supply ${ok ? "" : "bad"}" data-action="more-info" data-entity="${esc(this._id("sensor", key))}">
+            <span class="sicon">${icon(ic, 22)}</span><span class="slabel">${esc(label)}</span><span class="sstate">${esc(text)}</span></button>`;
+      }).join("");
+      const buttons = STATION_BUTTONS.map(([key, label, ic]) => {
+        const id = this._id("button", key), st = this._st(id);
+        if (!st) return "";
+        return `<button class="big-btn" data-action="press" data-entity="${esc(id)}" ${usable(st) || st.state === "unknown" ? "" : "disabled"}
+            title="${usable(st) || st.state === "unknown" ? "" : "Not possible right now"}">${icon(ic)}<span>${esc(label)}</span></button>`;
+      }).join("");
+      const name = this._config.title || "Station";
+      this.shadowRoot.innerHTML = `<style>${STYLE}${STATION_STYLE}</style><ha-card>
+        <div class="head"><div class="title"><span class="area">${esc(vac.attributes.friendly_name || this._prefix)}</span>
+          <span class="name">${esc(name)}</span></div></div>
+        <div class="status">
+          <div class="big">${esc(big)}</div>
+          <div class="sub"><span class="when">${esc(detail)}</span></div>
+          ${warn ? `<div class="error">${icon("alert", 18)}<span>${esc(warn)}</span></div>` : ""}
+        </div>
+        <div class="hero">${stationSvg(this._drawing(vac))}</div>
+        ${pct === null ? "" : `<div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Math.max(0, Math.min(100, pct))}%"></span></div>`}
+        <div class="supplies">${supplies}</div>
+        ${buttons ? `<div class="actions">${buttons}</div>` : ""}
+      </ha-card>`;
+    }
+  }
+
+  const STATION_STYLE = `
+    .station { width: min(170px, 46%); height: auto; }
+    .st-body { fill: var(--card-background-color, #fff); stroke: var(--mvc-muted); stroke-opacity: .55; stroke-width: 2; }
+    .st-tank { fill: none; stroke: var(--mvc-muted); stroke-opacity: .35; stroke-width: 1.5; }
+    .st-tank.missing { stroke-dasharray: 4 4; stroke-opacity: .6; }
+    .st-water { fill: var(--mvc-accent); fill-opacity: .35; }
+    .st-dirty { fill: #8d7b62; fill-opacity: .35; }
+    .st-dirty.full { fill: var(--mvc-error); fill-opacity: .4; }
+    .st-fx { fill: none; stroke: var(--mvc-accent); stroke-width: 2; stroke-linecap: round; }
+    .st-fx.dry { stroke: var(--mvc-muted); animation: st-rise 1.5s ease-in-out infinite; }
+    .st-fx.bubble { fill: var(--mvc-accent); fill-opacity: .5; stroke: none; animation: st-rise 1.4s ease-in infinite; }
+    .st-fx.dust { fill: var(--mvc-muted); stroke: none; animation: st-up 1.2s ease-in infinite; }
+    @keyframes st-rise { 0% { opacity: 0; transform: translateY(4px); } 40% { opacity: 1; } 100% { opacity: 0; transform: translateY(-10px); } }
+    @keyframes st-up { 0% { opacity: 0; transform: translateY(0); } 30% { opacity: 1; } 100% { opacity: 0; transform: translateY(-70px); } }
+    @media (prefers-reduced-motion: reduce) { .st-fx { animation: none; } }
+    .st-slot { fill: var(--mvc-btn-bg); }
+    .st-bot { fill: var(--card-background-color, #fff); stroke: var(--mvc-muted); stroke-opacity: .5; stroke-width: 2; }
+    .bar { height: 6px; border-radius: 3px; margin: 4px 15% 0; background: var(--mvc-btn-bg); overflow: hidden; }
+    .bar span { display: block; height: 100%; background: var(--mvc-accent); border-radius: 3px; }
+    .supplies { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 18px; }
+    .supply { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto;
+              column-gap: 10px; align-items: center; padding: 12px 14px; border-radius: 16px; background: var(--mvc-btn-bg); }
+    .sicon { grid-row: span 2; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%;
+             background: var(--card-background-color, #fff); color: var(--mvc-muted); line-height: 0; }
+    .slabel { font-size: 13px; color: var(--mvc-muted); }
+    .sstate { font-size: 15px; font-weight: 500; }
+    .supply.bad .sicon { color: var(--mvc-error); }
+    .supply.bad .sstate { color: var(--mvc-error); }
+    .actions .big-btn { min-width: 0; padding: 0 8px; }
+    .actions .big-btn span { overflow: hidden; text-overflow: ellipsis; }
+    @media (max-width: 420px) { .actions .big-btn { flex-direction: column; gap: 2px; height: 64px; font-size: 13px; } }
+  `;
+
   if (!customElements.get("mova-vacuum-card")) customElements.define("mova-vacuum-card", MovaVacuumCard);
+  if (!customElements.get("mova-station-card")) customElements.define("mova-station-card", MovaStationCard);
   window.customCards = window.customCards || [];
   if (!window.customCards.some((c) => c.type === "mova-vacuum-card")) {
     window.customCards.push({ type: "mova-vacuum-card", name: "MOVA vacuum", description: "Clean rooms, pick mode and intensities (MOVA Local)." });
+  }
+  if (!window.customCards.some((c) => c.type === "mova-station-card")) {
+    window.customCards.push({ type: "mova-station-card", name: "MOVA station", description: "Water tanks, dust bag, detergent and the station's actions (MOVA Local)." });
   }
   console.info(`%c MOVA-VACUUM-CARD %c ${VERSION} `, "background:#222;color:#fff", "");
 })();

@@ -71,6 +71,22 @@ Rooms keep the add-on's colours, toned down to light see-through tints over the 
 
 The card draws the robot's track over the map: the current clean's while it runs, else the last clean's. Away from the dock a dot shows where the robot is. The round button in the map's top right corner hides or shows the track; the card remembers the choice in this browser. The track needs add-on 0.3.21 or later.
 
+## Station card
+
+The same file has a second card for the station, to place next to the cleaning card. It needs no extra resource:
+
+```yaml
+type: custom:mova-station-card
+entity: vacuum.mova_v50_ultra
+```
+
+- **Status:** what the station is doing: Ready, Washing mop, Drying (with progress and minutes left), Emptying, Draining, or Robot returning. A low-water warning shows below it.
+- **Drawing:** the station shows its state: the clean water tank full, low or missing; the dirty water tank filling up and turning red when full; the robot in its bay while docked; and waves while drying, bubbles while washing, dust rising while emptying.
+- **Supplies:** clean water, dirty water, dust bag and detergent, each as a tile with its state; a problem turns the tile red. Tap a tile for its history.
+- **Buttons:** Self clean, Dry mop and Empty bin. They are greyed out when the add-on says the robot can't do it right now.
+
+Options: `entity` (required), `prefix` and `title` (default "Station"), as for the cleaning card. Entities used: `sensor.<P>_clean_water_tank_status`, `_dirty_water_tank_status`, `_dust_bag_status`, `_detergent_status`, `_self_wash_base_status`, `_auto_empty_status`, `_station_drainage_status`, `_drying_progress`, `_drying_left`, `_low_water_warning`, and `button.<P>_self_clean`, `_manual_drying`, `_start_auto_empty`.
+
 ## Demo
 
 `dashboard/demo.html` runs the card with made-up states: docked, cleaning, paused, CleanGenius on, error, offline, and light or dark. Service calls are listed next to the card instead of being sent. Open it through any local web server from the `dashboard` folder (for example `python3 -m http.server --directory dashboard`), because browsers don't load the card script from a `file://` page.

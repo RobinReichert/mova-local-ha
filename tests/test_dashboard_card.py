@@ -45,3 +45,23 @@ def test_map_attributes_the_card_reads_exist():
                  "vacuum_position"):
         assert f'"{attr}"' in source, attr
         assert attr in CARD, attr
+
+
+def _table(name):
+    start = CARD.index(f"const {name} = [")
+    return CARD[start:CARD.index("];", start)]
+
+
+def test_station_card_names_published_sensors_buttons_and_states():
+    supplies = re.findall(r'^\s{4}\["(\w+)", "[^"]+", "\w+",\s*\{([^}]*)\}', _table("SUPPLIES"), re.M)
+    assert {s for s, _ in supplies} == {"clean_water_tank_status", "dirty_water_tank_status", "dust_bag_status",
+                                        "detergent_status"}
+    for suffix, body in supplies:
+        assert suffix in ent.SENSORS, suffix
+        names = set(ent.ENUMS[suffix][1].values())  # every state the add-on can send has a text
+        assert names - {"unknown"} <= set(re.findall(r"(\w+): \[", body)), (suffix, names)
+    buttons = re.findall(r'\["(\w+)", "[^"]+", "\w+"\]', _table("STATION_BUTTONS"))
+    assert set(buttons) == set(ent.BUTTONS)
+    for suffix in ("self_wash_base_status", "auto_empty_status", "station_drainage_status", "drying_progress",
+                   "drying_left", "low_water_warning"):
+        assert suffix in ent.SENSORS and f'"{suffix}"' in CARD, suffix

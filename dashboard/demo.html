@@ -25,6 +25,7 @@
 <div class="bar" id="bar"></div>
 <div class="wrap">
   <div class="card"><mova-vacuum-card id="card"></mova-vacuum-card></div>
+  <div class="card"><mova-station-card id="station"></mova-station-card></div>
   <div id="log">Service calls appear here.</div>
 </div>
 <script>customElements.define("ha-card", class extends HTMLElement {});</script>
@@ -75,6 +76,13 @@ function base() {
   put(`select.${P}_mop_temperature`, "normal", { options: ["normal", "warm"] });
   put(`camera.${P}_map`, "idle", { entity_picture: "demo-map.svg", updated_at: ago(600), rooms: ROOMS, calibration_points: CALIBRATION,
     completed_segments: null, pending_segments: null, path: PATH, vacuum_position: null });
+  // station
+  for (const [k, v] of Object.entries({ clean_water_tank_status: "installed", dirty_water_tank_status: "installed",
+    dust_bag_status: "installed", detergent_status: "installed", self_wash_base_status: "idle", auto_empty_status: "idle",
+    station_drainage_status: "idle", low_water_warning: "no_warning", drying_progress: "unavailable", drying_left: "unavailable" })) {
+    put(`sensor.${P}_${k}`, v, {});
+  }
+  for (const k of ["self_clean", "manual_drying", "start_auto_empty"]) put(`button.${P}_${k}`, "unknown", {});
   return s;
 }
 
@@ -96,6 +104,22 @@ const SCENARIOS = {
     s = SCENARIOS["Cleaning"](s);
     Object.assign(s[`vacuum.${P}`], { state: "paused", last_changed: ago(3) });
     s[`sensor.${P}_state`].state = "paused";
+    return s;
+  },
+  "Station drying": (s) => {
+    s[`sensor.${P}_self_wash_base_status`].state = "drying";
+    s[`sensor.${P}_drying_progress`].state = "42";
+    s[`sensor.${P}_drying_left`].state = "70";
+    s[`button.${P}_self_clean`].state = "unavailable";
+    s[`button.${P}_start_auto_empty`].state = "unavailable";
+    return s;
+  },
+  "Station needs care": (s) => {
+    s[`sensor.${P}_clean_water_tank_status`].state = "low_water";
+    s[`sensor.${P}_dirty_water_tank_status`].state = "not_installed_or_full";
+    s[`sensor.${P}_detergent_status`].state = "low_detergent";
+    s[`sensor.${P}_low_water_warning`].state = "low_water";
+    s[`button.${P}_self_clean`].state = "unavailable";
     return s;
   },
   "CleanGenius on": (s) => {
@@ -123,8 +147,9 @@ const log = document.getElementById("log");
 let states = base();
 let lines = [];
 
+const station = document.getElementById("station");
 function push() {
-  card.hass = {
+  station.hass = card.hass = {
     states, entities: { [`vacuum.${P}`]: { area_id: "hallway" } }, areas: { hallway: { name: "Hallway" } }, devices: {},
     callService(domain, service, data) {
       lines.unshift(`${new Date().toLocaleTimeString()}  ${domain}.${service} ${JSON.stringify(data)}`);
@@ -156,6 +181,7 @@ theme.onclick = () => { document.body.classList.toggle("dark"); document.body.cl
 bar.append(theme);
 
 card.setConfig({ type: "custom:mova-vacuum-card", entity: `vacuum.${P}` });
+station.setConfig({ type: "custom:mova-station-card", entity: `vacuum.${P}` });
 scenario(new URLSearchParams(location.search).get("s") || "Docked");
 if (new URLSearchParams(location.search).get("dark")) theme.click();
 </script>
