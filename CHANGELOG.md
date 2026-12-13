@@ -2,6 +2,10 @@
 
 Earlier versions, from 0.1.6 (public on 5 December 2026), are in the git history.
 
+## 0.3.19
+
+The map camera's `rooms` attribute marks rooms hidden in the app (or on the map page) with `"hidden": true`. The dashboard card leaves those rooms out: no name on the map, and they can't be picked for cleaning.
+
 ## 0.3.18
 
 Merge and split on the map page no longer act on another room when the picked room is hidden. Before, picking a hidden room left the forms set to the first shown room, so the typed name was refused. Now the page says the room is hidden and to show it first.

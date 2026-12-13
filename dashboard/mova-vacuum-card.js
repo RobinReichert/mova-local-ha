@@ -159,7 +159,7 @@
     _mapRooms() {
       const rooms = this._st(this._id("camera", "map"))?.attributes?.rooms;
       if (!rooms || typeof rooms !== "object") return [];
-      return Object.values(rooms).filter((r) => Number.isInteger(r?.room_id))
+      return Object.values(rooms).filter((r) => Number.isInteger(r?.room_id) && !r.hidden)
         .map((r) => [r.room_id, r.name || `Room ${r.room_id}`])
         .sort((a, b) => a[1].localeCompare(b[1]));
     }
@@ -183,7 +183,7 @@
 
     _roomPoints(f) {
       const rooms = this._st(this._id("camera", "map"))?.attributes?.rooms || {};
-      return Object.values(rooms).filter((r) => Number.isInteger(r?.room_id)).map((r) => {
+      return Object.values(rooms).filter((r) => Number.isInteger(r?.room_id) && !r.hidden).map((r) => {  // hidden in the app
         const x = Number.isFinite(r.x) ? r.x : (r.x0 + r.x1) / 2;
         const y = Number.isFinite(r.y) ? r.y : (r.y0 + r.y1) / 2;
         const [px, py] = f(x, y);

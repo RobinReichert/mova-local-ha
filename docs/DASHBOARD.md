@@ -61,6 +61,8 @@ A select the add-on marks unavailable shows read-only with the reason: CleanGeni
 
 The card finds each room on the map image by its flat colour, starting at the room's label point. Highlighting therefore follows the room's real outline, rectangular or not. The add-on draws walls and floor that belongs to no room in grey, and the card ignores grey, so walls and unassigned floor can't be picked. If a wall cuts a room into separate pieces, only the piece with the room's label point highlights.
 
+Rooms hidden in the app or on the add-on's map page are left out: no name on the map, and they can't be picked. This needs add-on 0.3.19 or later, which marks them `hidden` in the camera's `rooms` attribute.
+
 ## Demo
 
 `dashboard/demo.html` runs the card with made-up states: docked, cleaning, paused, CleanGenius on, error, offline, and light or dark. Service calls are listed next to the card instead of being sent. Open it through any local web server from the `dashboard` folder (for example `python3 -m http.server --directory dashboard`), because browsers don't load the card script from a `file://` page.

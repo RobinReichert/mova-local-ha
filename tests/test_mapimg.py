@@ -187,6 +187,15 @@ def test_names_custom_typed_fallback():
     assert m.rooms[str(A_ID)]["name"] == f"Room {A_ID}"
 
 
+
+def test_rooms_hidden_in_the_app_are_flagged():
+    m = mapimg.build(make_frame("A", tail={"seg_inf": seg_inf_default(), "delsr": [B_ID]}), "A")
+    assert m.rooms[str(B_ID)]["hidden"] is True and "hidden" not in m.rooms[str(A_ID)]
+    for junk in (None, "x", [str(B_ID)], {"a": 1}):  # bad types never raise and hide nothing
+        m = mapimg.build(make_frame("A", tail={"delsr": junk}), "A")
+        assert not any("hidden" in r for r in m.rooms.values())
+
+
 @pytest.mark.parametrize("tail", [{"seg_inf": seg_inf_default()}, {}])
 def test_neighbours_get_different_colours(tail):
     """With nei_id, and without it from pixels across a one-cell wall."""
