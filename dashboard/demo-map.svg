@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 300" width="480" height="300">
+  <!-- A made-up apartment for the card demo, flat colours like the add-on's map image. -->
+  <g stroke="#8a8a8a" stroke-width="4">
+    <rect x="10" y="10" width="200" height="160" fill="#8ec5e8"/>
+    <rect x="210" y="10" width="130" height="110" fill="#f3c47a"/>
+    <rect x="340" y="10" width="130" height="150" fill="#a8d8a0"/>
+    <rect x="210" y="120" width="130" height="50" fill="#e9a3b8"/>
+    <rect x="10" y="170" width="150" height="120" fill="#e9a3b8"/>
+    <rect x="160" y="170" width="180" height="120" fill="#a8d8a0"/>
+    <rect x="340" y="160" width="130" height="130" fill="#8ec5e8"/>
+  </g>
+</svg>

@@ -1,0 +1,66 @@
+# Dashboard card
+
+`dashboard/mova-vacuum-card.js` is a Lovelace card for the entities this add-on publishes. It is one plain JavaScript file with no build step and no HACS dependencies.
+
+It shows:
+
+- **Status:** the robot's state, how long it has been in it, the battery and any error.
+- **Map:** the floor plan with room names. Tap rooms on the map to pick them; the other rooms fade.
+- **Start:** "Clean everywhere", or "Clean N rooms" when rooms are picked. While cleaning, Pause/Resume and Stop. Stop asks whether to stop where the robot is or to return to the dock.
+- **Settings dialog:**
+  - **CleanGenius tab:** the Deep cleaning switch.
+  - **Custom tab:** Vacuum/Mop, mop after vacuuming, suction, mop temperature, mop wetness and route.
+  - **Passes:** how often each picked room is cleaned (1–3), on both tabs.
+
+## Install
+
+1. Copy `dashboard/mova-vacuum-card.js` to `/config/www/mova-local/mova-vacuum-card.js` on your Home Assistant host, for example with the Samba or File editor add-on.
+2. Add it as a resource: Settings → Dashboards → ⋮ → Resources → Add resource.
+   - URL: `/local/mova-local/mova-vacuum-card.js`
+   - Type: JavaScript module
+
+   If you don't see Resources, turn on Advanced mode in your user profile.
+3. Edit a dashboard, add a card, choose "Manual" and enter:
+
+```yaml
+type: custom:mova-vacuum-card
+entity: vacuum.mova_v50_ultra
+```
+
+After updating the file, reload the browser. If the old card still shows, add `?v=2` (any new number) to the resource URL.
+
+The add-on doesn't install the card itself: that would need write access to Home Assistant's whole config folder, which this add-on doesn't ask for.
+
+## Options
+
+| Option | Default | |
+|---|---|---|
+| `entity` | required | The add-on's vacuum entity. |
+| `prefix` | the vacuum's object id | Prefix of the other entities, for example `mova_v50_ultra` for `select.mova_v50_ultra_cleaning_mode`. Only needed if you renamed entities. |
+| `show_map` | `true` | `false` shows the robot graphic instead of the floor plan. |
+| `title` | the vacuum's name | Name shown at the top. |
+
+## Entities used
+
+All of them come from `discovery_set: all` ([ENTITIES.md](ENTITIES.md)); `<P>` is the prefix.
+
+- `vacuum.<P>`:
+  - commands: start, pause, stop, return to base, and `send_command` `clean_segment` for room cleaning;
+  - attributes: `current_segment`, `completed_segments`, and the select values the card shows while those selects are unavailable.
+- `select.<P>_cleaning_mode`, `_cleangenius`, `_suction_level`, `_mop_pad_humidity`, `_mop_temperature`, `_cleaning_route`.
+- `sensor.<P>_state`, `_battery_level`, `_error`, `_cleaning_progress`, `_current_room`.
+- `camera.<P>_map`:
+  - the image;
+  - attributes: `rooms`, `calibration_points`, `completed_segments`, `pending_segments`, `updated_at`.
+
+A select the add-on marks unavailable shows read-only with the reason: CleanGenius on, cleaning in progress, or customized room cleaning set in the app.
+
+`tests/test_dashboard_card.py` checks that every entity, select option, map attribute and command the card uses is one the add-on publishes.
+
+## Rooms on the map
+
+The card finds each room on the map image by its flat colour, starting at the room's label point. Highlighting therefore follows the room's real outline, rectangular or not. The add-on draws walls and floor that belongs to no room in grey, and the card ignores grey, so walls and unassigned floor can't be picked. If a wall cuts a room into separate pieces, only the piece with the room's label point highlights.
+
+## Demo
+
+`dashboard/demo.html` runs the card with made-up states: docked, cleaning, paused, CleanGenius on, error, offline, and light or dark. Service calls are listed next to the card instead of being sent. Open it through any local web server from the `dashboard` folder (for example `python3 -m http.server --directory dashboard`), because browsers don't load the card script from a `file://` page.

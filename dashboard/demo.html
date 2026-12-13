@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MOVA vacuum card demo</title>
+<!-- Visual test bench for mova-vacuum-card.js: a mocked `hass` with made-up states. Service calls are logged, not sent. -->
+<style>
+  body { margin: 0; font-family: Roboto, "Segoe UI", system-ui, sans-serif; background: var(--primary-background-color); }
+  body.light { --primary-background-color: #fafafa; --card-background-color: #fff; --primary-text-color: #1c1c1c;
+    --secondary-text-color: #6b6b6b; --secondary-background-color: #f1f1f1; --primary-color: #03a9f4; --error-color: #db4437; }
+  body.dark { --primary-background-color: #111; --card-background-color: #1c1c1c; --primary-text-color: #e1e1e1;
+    --secondary-text-color: #9b9b9b; --secondary-background-color: #2a2a2a; --primary-color: #03a9f4; --error-color: #ff6f61; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 12px; align-items: center; color: var(--primary-text-color); }
+  .bar button { padding: 6px 10px; border-radius: 8px; border: 1px solid #999; background: transparent; color: inherit; cursor: pointer; }
+  .bar button.on { background: var(--primary-color); color: #fff; border-color: transparent; }
+  .wrap { display: flex; gap: 16px; padding: 0 12px 12px; align-items: flex-start; flex-wrap: wrap; }
+  .card { width: 520px; max-width: 100%; }
+  #log { flex: 1; min-width: 260px; font: 12px/1.5 ui-monospace, monospace; color: var(--primary-text-color); white-space: pre-wrap;
+    background: var(--card-background-color); border-radius: 12px; padding: 10px; max-height: 80vh; overflow: auto; }
+  ha-card { display: block; background: var(--card-background-color); border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+</style>
+</head>
+<body class="light">
+<div class="bar" id="bar"></div>
+<div class="wrap">
+  <div class="card"><mova-vacuum-card id="card"></mova-vacuum-card></div>
+  <div id="log">Service calls appear here.</div>
+</div>
+<script>customElements.define("ha-card", class extends HTMLElement {});</script>
+<script src="mova-vacuum-card.js"></script>
+<script>
+const P = "mova_v50_ultra";
+const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+// Room label points in robot mm; demo-map.svg is 1 px = 20 mm with y flipped (see CALIBRATION).
+const ROOMS = Object.fromEntries([
+  [1, "Living room", 2200, 4200], [2, "Kitchen", 5500, 4700], [3, "Bedroom", 8100, 4300], [4, "Hallway", 5500, 3100],
+  [5, "Bathroom", 1700, 1400], [6, "Office", 5000, 1400], [7, "Kids room", 8100, 1500],
+].map(([id, name, x, y]) => [String(id), { room_id: id, name, x, y }]));
+const CALIBRATION = [
+  { vacuum: { x: 0, y: 0 }, map: { x: 0, y: 300 } }, { vacuum: { x: 1000, y: 0 }, map: { x: 50, y: 300 } },
+  { vacuum: { x: 0, y: 1000 }, map: { x: 0, y: 250 } },
+];
+
+function base() {
+  const s = {};
+  const put = (id, state, attributes = {}, changed = 600) =>
+    (s[id] = { entity_id: id, state, attributes, last_changed: ago(changed), last_updated: ago(changed) });
+  put(`vacuum.${P}`, "docked", { friendly_name: "MOVA V50 Ultra", fan_speed: "standard", vacuum_state: "charging_completed",
+    cleangenius: "Off", cleaning_mode: "Sweeping and mopping", suction_level: "Standard", mop_pad_humidity: "Moist",
+    completed_segments: null, current_segment: null });
+  put(`sensor.${P}_state`, "charging_completed");
+  put(`sensor.${P}_battery_level`, "100", { unit_of_measurement: "%" });
+  put(`sensor.${P}_error`, "no_error", { description: "No error" });
+  put(`sensor.${P}_cleaning_progress`, "unavailable");
+  put(`sensor.${P}_current_room`, "unavailable");
+  put(`select.${P}_cleangenius`, "off", { options: ["off", "routine_cleaning", "deep_cleaning"] });
+  put(`select.${P}_cleaning_mode`, "sweeping_and_mopping", { options: ["sweeping", "mopping", "sweeping_and_mopping", "mopping_after_sweeping"] });
+  put(`select.${P}_suction_level`, "standard", { options: ["quiet", "standard", "strong", "turbo"] });
+  put(`select.${P}_mop_pad_humidity`, "moist", { options: ["slightly_dry", "moist", "wet"] });
+  put(`select.${P}_cleaning_route`, "standard", { options: ["quick", "standard"] });
+  put(`select.${P}_mop_temperature`, "normal", { options: ["normal", "warm"] });
+  put(`camera.${P}_map`, "idle", { entity_picture: "demo-map.svg", updated_at: ago(600), rooms: ROOMS, calibration_points: CALIBRATION,
+    completed_segments: null, pending_segments: null });
+  return s;
+}
+
+const SCENARIOS = {
+  "Docked": (s) => s,
+  "Docked, no map": (s) => { s[`camera.${P}_map`].state = "unavailable"; return s; },
+  "Cleaning": (s) => {
+    Object.assign(s[`vacuum.${P}`], { state: "cleaning", last_changed: ago(12) });
+    Object.assign(s[`vacuum.${P}`].attributes, { completed_segments: [2], current_segment: 1, vacuum_state: "sweeping_and_mopping" });
+    s[`sensor.${P}_state`].state = "sweeping_and_mopping";
+    s[`sensor.${P}_battery_level`].state = "74";
+    s[`sensor.${P}_cleaning_progress`].state = "38";
+    s[`sensor.${P}_current_room`].state = "Living room";
+    Object.assign(s[`camera.${P}_map`].attributes, { completed_segments: [2], pending_segments: [1, 4] });
+    for (const k of ["cleangenius", "mop_pad_humidity", "cleaning_route"]) s[`select.${P}_${k}`].state = "unavailable";
+    return s;
+  },
+  "Paused": (s) => {
+    s = SCENARIOS["Cleaning"](s);
+    Object.assign(s[`vacuum.${P}`], { state: "paused", last_changed: ago(3) });
+    s[`sensor.${P}_state`].state = "paused";
+    return s;
+  },
+  "CleanGenius on": (s) => {
+    s[`select.${P}_cleangenius`].state = "deep_cleaning";
+    s[`vacuum.${P}`].attributes.cleangenius = "Deep cleaning";
+    for (const k of ["cleaning_mode", "suction_level", "mop_pad_humidity", "cleaning_route", "mop_temperature"]) s[`select.${P}_${k}`].state = "unavailable";
+    return s;
+  },
+  "Error": (s) => {
+    Object.assign(s[`vacuum.${P}`], { state: "error", last_changed: ago(1) });
+    s[`sensor.${P}_state`].state = "error";
+    s[`sensor.${P}_error`].state = "wheel_stuck";
+    s[`sensor.${P}_error`].attributes.description = "Wheel stuck";
+    s[`sensor.${P}_battery_level`].state = "41";
+    return s;
+  },
+  "Offline": (s) => {
+    for (const id of Object.keys(s)) s[id].state = "unavailable";
+    return s;
+  },
+};
+
+const card = document.getElementById("card");
+const log = document.getElementById("log");
+let states = base();
+let lines = [];
+
+function push() {
+  card.hass = {
+    states, entities: { [`vacuum.${P}`]: { area_id: "hallway" } }, areas: { hallway: { name: "Hallway" } }, devices: {},
+    callService(domain, service, data) {
+      lines.unshift(`${new Date().toLocaleTimeString()}  ${domain}.${service} ${JSON.stringify(data)}`);
+      log.textContent = lines.slice(0, 40).join("\n");
+      if (domain === "select" && service === "select_option" && states[data.entity_id]) {
+        states = { ...states, [data.entity_id]: { ...states[data.entity_id], state: data.option } };
+        push();
+      }
+      return Promise.resolve();
+    },
+  };
+}
+
+function scenario(name) {
+  states = SCENARIOS[name](base());
+  document.querySelectorAll("#bar button[data-s]").forEach((b) => b.classList.toggle("on", b.dataset.s === name));
+  push();
+}
+
+const bar = document.getElementById("bar");
+for (const name of Object.keys(SCENARIOS)) {
+  const b = document.createElement("button");
+  b.textContent = name; b.dataset.s = name; b.onclick = () => scenario(name);
+  bar.append(b);
+}
+const theme = document.createElement("button");
+theme.textContent = "Light / dark";
+theme.onclick = () => { document.body.classList.toggle("dark"); document.body.classList.toggle("light"); };
+bar.append(theme);
+
+card.setConfig({ type: "custom:mova-vacuum-card", entity: `vacuum.${P}` });
+scenario(new URLSearchParams(location.search).get("s") || "Docked");
+if (new URLSearchParams(location.search).get("dark")) theme.click();
+</script>
+</body>
+</html>

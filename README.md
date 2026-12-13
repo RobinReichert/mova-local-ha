@@ -52,6 +52,8 @@ Developed and tested on a MOVA V50 Ultra, firmware 4.3.9. Users run it on other 
 
 The clips show my own dashboard card in a browser demo with simulated states and a made-up apartment. The card is not in this repository yet. Everything it does goes through the entities this add-on publishes.
 
+A simpler cleaning card is in this repository: [docs/DASHBOARD.md](docs/DASHBOARD.md). It covers starting and stopping, rooms on the map, mode and intensities, and CleanGenius.
+
 ## How it works
 
 ```mermaid
