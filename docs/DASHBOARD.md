@@ -65,6 +65,8 @@ Rooms hidden in the app or on the add-on's map page are left out: no name on the
 
 The card draws the map a little rounder than the add-on's image: each colour is softened by about half a map cell, so corners and stair steps on diagonal walls become smooth. Picking rooms works on the rounded picture.
 
+Rooms keep the add-on's colours, toned down to light see-through tints over the card background, so the map looks calm in light and dark themes alike. Walls are thin slate lines. Picked rooms are tinted in the theme's accent colour, and the other rooms fade.
+
 ## Demo
 
 `dashboard/demo.html` runs the card with made-up states: docked, cleaning, paused, CleanGenius on, error, offline, and light or dark. Service calls are listed next to the card instead of being sent. Open it through any local web server from the `dashboard` folder (for example `python3 -m http.server --directory dashboard`), because browsers don't load the card script from a `file://` page.

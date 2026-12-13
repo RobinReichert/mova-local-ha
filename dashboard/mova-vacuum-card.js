@@ -99,6 +99,22 @@
     return out;
   }
 
+  // Calm colours for the card's map: each room keeps its hue as a light see-through tint over the card background
+  // (pastel in a light theme, a soft tint in a dark one); walls are thin slate lines, floor without a room a faint grey.
+  function toneMap(data) {
+    const out = new Uint8ClampedArray(data.length);
+    for (let k = 0; k < data.length; k += 4) {
+      if (data[k + 3] < 128) continue;
+      const r = data[k], g = data[k + 1], b = data[k + 2], spread = Math.max(r, g, b) - Math.min(r, g, b);
+      if (spread < 25) out.set(r + g + b < 510 ? [112, 122, 138, 140] : [128, 128, 128, 26], k); // wall, plain floor
+      else {
+        const m = (r + g + b) / 3; // a third of the way to grey: the hue stays, the shout goes
+        out.set([r + (m - r) / 3, g + (m - g) / 3, b + (m - b) / 3, 82], k);
+      }
+    }
+    return out;
+  }
+
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const pretty = (key) => {
     const s = String(key ?? "").replace(/_/g, " ").trim();
@@ -240,9 +256,9 @@
     _roomMask(img, points) {
       const key = `${img.dataset.orig || img.src}|${points.map((p) => `${p.id}:${p.px | 0},${p.py | 0}`).join(";")}`;
       if (this._mask?.key === key) return this._mask;
-      const w = img.naturalWidth, h = img.naturalHeight;
-      let data;
-      try {
+      const w = img.naturalWidth, h = img.naturalHeight, sm = this._smooth;
+      let data = sm?.flat && sm.src === img.dataset.orig && sm.w === w && sm.h === h ? sm.flat : null;
+      if (!data) try {
         const c = document.createElement("canvas");
         c.width = w; c.height = h;
         const ctx = c.getContext("2d", { willReadFrequently: true });
@@ -293,10 +309,12 @@
         const [x0, y0] = f(0, 0), [x1, y1] = f(1000, 0);
         const cell = Math.hypot(x1 - x0, y1 - y0) / 20;
         const r = Math.max(1, Math.min(12, Math.round(cell * 0.5)));
-        const out = smoothMap(ctx.getImageData(0, 0, w, h).data, w, h, r);
-        if (out) {
-          ctx.putImageData(new ImageData(out, w, h), 0, 0);
+        const flat = smoothMap(ctx.getImageData(0, 0, w, h).data, w, h, r);
+        if (flat) {
+          ctx.putImageData(new ImageData(toneMap(flat), w, h), 0, 0);
           url = c.toDataURL();
+          this._smooth = { src, url, flat, w, h }; // flat: the rounded map in its own colours, for finding rooms
+          return url;
         }
       } catch (_) { /* a cross-origin image can't be read: show it as it is */ }
       this._smooth = { src, url };
@@ -340,6 +358,15 @@
         const url = `url(${c.toDataURL()})`;
         fade.style.maskImage = fade.style.webkitMaskImage = url;
         fade.style.display = "block";
+        // the picked rooms: a tint in the theme's accent colour
+        const pick = this.shadowRoot.querySelector(".pick");
+        if (pick) {
+          for (let i = 0; i < mask.ids.length; i++) out.data[i * 4 + 3] = lit.has(mask.ids[i]) ? 255 : 0;
+          ctx.putImageData(out, 0, 0);
+          const purl = `url(${c.toDataURL()})`;
+          pick.style.maskImage = pick.style.webkitMaskImage = purl;
+          pick.style.display = "block";
+        }
       }
       const labels = this.shadowRoot.querySelector(".labels");
       if (labels) {
@@ -509,7 +536,7 @@
         const src = `${map.attributes.entity_picture}${sep}v=${encodeURIComponent(map.attributes.updated_at || "")}`;
         const smooth = this._smooth?.src === src && this._smooth.url; // already smoothed: no flash of the square map
         return `<div class="hero map"><div class="map-wrap" data-action="map">
-            <img id="mapimg" src="${esc(smooth || src)}" ${smooth ? `data-orig="${esc(src)}"` : ""} alt="Floor plan"><div class="hl"></div><div class="labels"></div></div>${badge}</div>`;
+            <img id="mapimg" src="${esc(smooth || src)}" ${smooth ? `data-orig="${esc(src)}"` : ""} alt="Floor plan"><div class="hl"></div><div class="pick"></div><div class="labels"></div></div>${badge}</div>`;
       }
       return `<div class="hero">${ROBOT_SVG}${badge}</div>`;
     }
@@ -722,7 +749,9 @@
     .robot-dock { fill: var(--card-background-color, #fff); stroke: var(--mvc-muted); stroke-opacity: .6; stroke-width: 2; }
     .map-wrap { position: relative; display: inline-block; max-width: 100%; cursor: pointer; line-height: 0; }
     .hero.map img { display: block; max-width: 100%; max-height: 340px; border-radius: 16px; }
-    .hl { display: none; position: absolute; inset: 0; opacity: .7; pointer-events: none; background: var(--card-background-color, #fff);
+    .pick { display: none; position: absolute; inset: 0; opacity: .28; pointer-events: none; background: var(--primary-color, #03a9f4);
+            mask-size: 100% 100%; -webkit-mask-size: 100% 100%; }
+    .hl { display: none; position: absolute; inset: 0; opacity: .6; pointer-events: none; background: var(--card-background-color, #fff);
           mask-size: 100% 100%; -webkit-mask-size: 100% 100%; }
     .labels { position: absolute; inset: 0; pointer-events: none; line-height: normal; }
     .rlabel { position: absolute; transform: translate(-50%, -50%); padding: 2px 8px; border-radius: 999px; font-size: 12px; white-space: nowrap;
