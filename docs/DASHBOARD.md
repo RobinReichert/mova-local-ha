@@ -61,7 +61,7 @@ A select the add-on marks unavailable shows read-only with the reason: CleanGeni
 
 The card finds each room on the map image by its flat colour, starting at the room's label point. Highlighting therefore follows the room's real outline, rectangular or not. The add-on draws walls and floor that belongs to no room in grey, and the card ignores grey, so walls and unassigned floor can't be picked. If a wall cuts a room into separate pieces, only the piece with the room's label point highlights.
 
-Rooms hidden in the app or on the add-on's map page are left out: no name on the map, and they can't be picked. This needs add-on 0.3.19 or later, which marks them `hidden` in the camera's `rooms` attribute.
+Rooms hidden in the app or on the add-on's map page are left out: no name on the map, and they can't be picked. This needs add-on 0.3.19 or later, which marks them `hidden` in the camera's `rooms` attribute. From 0.3.20 the add-on also leaves them and their own walls out of the map image (a wall shared with a shown room stays).
 
 ## Demo
 

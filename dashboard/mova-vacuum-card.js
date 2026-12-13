@@ -183,11 +183,12 @@
 
     _roomPoints(f) {
       const rooms = this._st(this._id("camera", "map"))?.attributes?.rooms || {};
-      return Object.values(rooms).filter((r) => Number.isInteger(r?.room_id) && !r.hidden).map((r) => {  // hidden in the app
+      return Object.values(rooms).filter((r) => Number.isInteger(r?.room_id)).map((r) => {
         const x = Number.isFinite(r.x) ? r.x : (r.x0 + r.x1) / 2;
         const y = Number.isFinite(r.y) ? r.y : (r.y0 + r.y1) / 2;
         const [px, py] = f(x, y);
-        return { id: r.room_id, name: r.name || `Room ${r.room_id}`, px, py };
+        // hidden in the app: add-on 0.3.19 leaves them out of the image; an older one still draws them, so skip them
+        return { id: r.room_id, name: r.name || `Room ${r.room_id}`, px, py, hidden: !!r.hidden };
       });
     }
 
@@ -229,7 +230,8 @@
           }
         }
       }
-      this._mask = { key, w, h, ids };
+      const hidden = new Set(points.filter((p) => p.hidden).map((p) => p.id));
+      this._mask = { key, w, h, ids, hidden };
       return this._mask;
     }
 
@@ -254,7 +256,9 @@
         c.width = mask.w; c.height = mask.h;
         const ctx = c.getContext("2d");
         const out = ctx.createImageData(mask.w, mask.h);
-        for (let i = 0; i < mask.ids.length; i++) if (mask.ids[i] && !lit.has(mask.ids[i])) out.data[i * 4 + 3] = 255;
+        for (let i = 0; i < mask.ids.length; i++) {
+          if (mask.ids[i] && !lit.has(mask.ids[i]) && !mask.hidden.has(mask.ids[i])) out.data[i * 4 + 3] = 255;
+        }
         ctx.putImageData(out, 0, 0);
         const url = `url(${c.toDataURL()})`;
         fade.style.maskImage = fade.style.webkitMaskImage = url;
@@ -262,7 +266,7 @@
       }
       const labels = this.shadowRoot.querySelector(".labels");
       if (labels) {
-        labels.innerHTML = points.filter((p) => p.px >= 0 && p.py >= 0 && p.px <= mask.w && p.py <= mask.h).map((p) =>
+        labels.innerHTML = points.filter((p) => !p.hidden && p.px >= 0 && p.py >= 0 && p.px <= mask.w && p.py <= mask.h).map((p) =>
           `<span class="rlabel ${lit.has(p.id) ? "on" : ""}" style="left:${(p.px / mask.w) * 100}%;top:${(p.py / mask.h) * 100}%">${esc(p.name)}</span>`).join("");
       }
     }
@@ -275,7 +279,8 @@
       const x = Math.floor(((e.clientX - r.left) / r.width) * m.w);
       const y = Math.floor(((e.clientY - r.top) / r.height) * m.h);
       if (x < 0 || y < 0 || x >= m.w || y >= m.h) return null;
-      return m.ids[y * m.w + x] || null;
+      const id = m.ids[y * m.w + x];
+      return id && !m.hidden.has(id) ? id : null;
     }
 
     _start() {

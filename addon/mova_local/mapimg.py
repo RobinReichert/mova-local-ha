@@ -257,6 +257,39 @@ def render(image_cells, width, height, colour, scale):
     return png(rows, width * scale, PALETTE)
 
 
+def without_hidden(image, room, width, height, hidden):
+    """The image grid with hidden rooms left out: their cells (border included) become outside, and so do walls that
+    touch them (8 neighbours) but touch no shown room and no floor. A wall shared with a shown room stays. Two passes,
+    so a wall two cells thick goes too. Works on cells, so it follows any room shape."""
+    if not hidden:
+        return image
+    out = bytearray(image)
+    gone = bytearray(width * height)
+    for i, r in enumerate(room):
+        if r in hidden:
+            out[i], gone[i] = OUTSIDE, 1
+    for _ in range(2):
+        drop = []
+        for i in range(width * height):
+            if out[i] != WALL or gone[i] or (0 < room[i] < FLOOR and room[i] not in hidden):
+                continue
+            x, y, near_gone, near_kept = i % width, i // width, False, False
+            for ny in range(max(0, y - 1), min(height, y + 2)):
+                for nx in range(max(0, x - 1), min(width, x + 2)):
+                    j = ny * width + nx
+                    if gone[j]:
+                        near_gone = True
+                    elif room[j] == FLOOR or (0 < room[j] < FLOOR and room[j] not in hidden):
+                        near_kept = True
+            if near_gone and not near_kept:
+                drop.append(i)
+        if not drop:
+            break
+        for i in drop:
+            out[i], gone[i] = OUTSIDE, 1
+    return bytes(out)
+
+
 def calibration(left, top, grid, height, scale):
     """Three robot points -> image pixels, as the page's affine() reads them (§6.6)."""
     return [{"vacuum": {"x": vx, "y": vy},
@@ -284,14 +317,19 @@ class SavedMap:
     updated_at: object  # ISO text given by the caller; only an image change sets it
 
 
-def build(frame, layout=None, updated_at=None):
-    """SavedMap from a decoded saved-map frame, or None when it has no cells. `layout` defaults to `layout_for`."""
+def build(frame, layout=None, updated_at=None, drop_hidden=False):
+    """SavedMap from a decoded saved-map frame, or None when it has no cells. `layout` defaults to `layout_for`.
+    drop_hidden: leave rooms hidden in the app (and their outer walls) out of the picture, as the camera does; the map
+    page keeps them, so they can be shown again there."""
     if frame.width * frame.height == 0 or frame.grid_size <= 0:
         return None
     tail = tail_json(frame)
     layout = layout or layout_for(tail)
     attr, room, (left, top) = rooms(frame, layout)
     _, image = decode_cells(frame.pixels, layout)
+    if drop_hidden:
+        image = without_hidden(image, room, frame.width, frame.height,
+                               {int(k) for k, r in attr.items() if r.get("hidden")})
     s = scale_for(frame.width, frame.height)
     colour = {int(k): r["color_index"] for k, r in attr.items()}
     charger = _pose(frame.charger_x, frame.charger_y, frame.charger_angle, tail.get("nc"))

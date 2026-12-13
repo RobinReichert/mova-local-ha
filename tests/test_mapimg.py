@@ -401,3 +401,33 @@ def test_camera_vacuum_and_sensor_attributes():
     assert state == "Kitchen 2"
     assert attrs == {"room_id": A_ID, "room_name": "Kitchen 2", "room_icon": "mdi:home-outline"}
     assert mapimg.current_room_sensor(m, None, on_dock=False) == (None, None)
+
+
+def _grid(rows, legend):
+    return bytes(legend[ch] for row in rows for ch in row)
+
+
+def test_hidden_rooms_and_their_own_walls_leave_the_camera_picture():
+    W_, F_, O_ = mapimg.WALL, mapimg.FLOOR, mapimg.OUTSIDE
+    # room 1 (shown) and room 2 (hidden, L-shaped) share the wall in column 3; walls around both; floor bottom left
+    rows = ["#######",
+            "#111#2#",
+            "#111#22",
+            "#111#22",
+            "#ff####"]
+    room = _grid(rows, {"#": W_, "1": 1, "2": 2, "f": F_})
+    out = mapimg.without_hidden(room, room, 7, 5, {2})
+    got = ["".join({O_: ".", W_: "#", F_: "f", 1: "1"}[out[y * 7 + x]] for x in range(7)) for y in range(5)]
+    assert got == ["#####..",  # the hidden room's own walls are gone, the corner too
+                   "#111#..",  # the shared wall stays: room 1 keeps its outline
+                   "#111#..",
+                   "#111#..",
+                   "#ff##.."]  # walls next to floor or the shown room stay
+    assert mapimg.without_hidden(room, room, 7, 5, set()) is room
+
+
+def test_camera_drops_hidden_rooms_but_the_map_page_keeps_them():
+    frame = make_frame("A", tail={"seg_inf": seg_inf_default(), "delsr": [B_ID]})
+    kept, dropped = mapimg.build(frame, "A"), mapimg.build(frame, "A", drop_hidden=True)
+    assert kept.png != dropped.png and dropped.rooms[str(B_ID)]["hidden"] is True
+    assert mapimg.build(make_frame("A"), "A", drop_hidden=True).png == mapimg.build(make_frame("A"), "A").png

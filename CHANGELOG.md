@@ -2,6 +2,10 @@
 
 Earlier versions, from 0.1.6 (public on 5 December 2026), are in the git history.
 
+## 0.3.20
+
+The map camera's image leaves out rooms hidden in the app (or on the map page), with their own walls, whatever the room's shape; a wall shared with a shown room stays. The map page still shows hidden rooms, so they can be shown again there. The dashboard card no longer draws hidden rooms itself.
+
 ## 0.3.19
 
 The map camera's `rooms` attribute marks rooms hidden in the app (or on the map page) with `"hidden": true`. The dashboard card leaves those rooms out: no name on the map, and they can't be picked for cleaning.

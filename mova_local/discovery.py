@@ -157,7 +157,8 @@ class Discovery:
         old, new = self._map[1], None
         if frame is not None:
             try:
-                new = mapimg.build(frame, self.cfg.map_layout or None, datetime.now(timezone.utc).isoformat())
+                new = mapimg.build(frame, self.cfg.map_layout or None, datetime.now(timezone.utc).isoformat(),
+                                    drop_hidden=True)  # the camera shows only the rooms the app shows
             except Exception as e:  # robot data: a map the model cannot read must not stop discovery
                 log.warning("saved map not usable: %s", type(e).__name__)
         if new is not None and old is not None and new.png == old.png:
