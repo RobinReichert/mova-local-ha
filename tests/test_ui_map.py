@@ -265,9 +265,24 @@ def test_shortcut_delete_sends_the_typed_name_untrimmed():
     body = functions()["doShortcutDelete"]
     assert re.search(r'confirm:\s*\$\("sc-delete-confirm"\)\.value\b', body) and "trim" not in body
     # outside the x-panel fieldset: shortcut delete and multi-floor are not behind map_destructive
-    panel = HTML[HTML.index('<fieldset id="x-panel"'):HTML.index("</fieldset>")]
-    for ident in ("sc-delete", "mf-on", "mf-off"):
-        assert f'id="{ident}"' in HTML and f'id="{ident}"' not in panel, ident
+    for name in ("x-panel", "x-rooms"):
+        panel = fieldset(name)
+        for ident in ("sc-delete", "mf-on", "mf-off"):
+            assert f'id="{ident}"' in HTML and f'id="{ident}"' not in panel, (name, ident)
+
+
+def fieldset(name):
+    """The HTML of one fieldset, up to its own closing tag (fieldsets are not nested on this page)."""
+    start = HTML.index(f'<fieldset id="{name}"')
+    return HTML[start:HTML.index("</fieldset>", start)]
+
+
+def test_merge_and_split_sit_in_their_own_destructive_fieldset():
+    rooms_x = fieldset("x-rooms")
+    for ident in ("x-merge", "x-merge-confirm", "x-split", "x-split-confirm"):
+        assert f'id="{ident}"' in rooms_x and f'id="{ident}"' not in fieldset("x-panel"), ident
+    assert re.search(r'id="x-rooms"[^>]*\bdisabled\b', HTML)  # off until the server says otherwise
+    assert '$("x-rooms").disabled = !on' in JS
 
 
 def test_merge_takes_the_first_room_and_the_ticked_ones():

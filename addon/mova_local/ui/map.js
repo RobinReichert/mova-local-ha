@@ -216,7 +216,7 @@ const CUSTOM_CLEAN = 25;  // the app's own shortcut: never renamed, edited or de
 const S = {map: null, edits: null, editsWhy: "", vault: null, vaultWhy: "", rooms: null, roomsWhy: "",
            lists: null, changed: new Set(), carpetAdd: [], carpetRemove: new Set(), furn: null, furnRead: null, cruisePoints: [],
            shortcuts: null, shortcutsWhy: "", scTasks: {}, cruise: null, cruiseWhy: "", dnd: null, dndWhy: "",
-           mf: null, drag: null, splitLine: null, busy: false};
+           mf: null, drag: null, splitLine: null, busy: false, room: null, mask: null};
 
 function $(id) { return document.getElementById(id); }
 
@@ -489,9 +489,16 @@ function renderOverlay() {
   svg.setAttribute("viewBox", "0 0 " + w + " " + h);
   const fs = Math.max(w, h) / 40;  // about 19 px when the map is 48rem wide
   svg.setAttribute("font-size", fs);
+  const picked = pickedRoom(), d = picked ? roomPath(picked.id) : null;
+  if (d) {
+    const path = svgEl("path", "room-pick");
+    path.setAttribute("d", d);
+    svg.append(path);
+  }
   for (const r of m.rooms) {
     if (r.x === null) continue;
-    label(svg, m, r.x, r.y, r.hidden ? r.name + " (hidden)" : r.name, "room-label" + (r.hidden ? " hidden-room" : ""));
+    label(svg, m, r.x, r.y, r.hidden ? r.name + " (hidden)" : r.name, "room-label" + (r.hidden ? " hidden-room" : "") +
+      (picked && r.id === picked.id ? " picked" : ""));
   }
   for (const kind of Object.keys(KINDS)) {
     ((S.lists && S.lists[kind]) || []).forEach((item, i) => {
@@ -588,8 +595,8 @@ function renderZones() {
     }
     if (!list.children.length) list.append(el("li", null, "None on this map."));
   }
-  $("x-split-line").textContent = S.splitLine ? "Split line: " + S.splitLine.join(", ") + " mm" :
-    "Draw the line with the shape \"Split line\".";
+  $("x-split-line").textContent = S.splitLine ? "Line drawn (" + S.splitLine.join(", ") + " mm). Draw again to change it." :
+    "Drag a line across the room on the map, from wall to wall.";
 }
 
 function renderCarpets() {
@@ -782,9 +789,46 @@ function renderDnd() {
   });
 }
 
+// The picked room: the one the Rooms tab shows and merge/split act on. Falls back to the first shown room.
+function pickedRoom() {
+  const all = rooms();
+  if (!all.some(r => r.id === S.room)) S.room = (all.find(r => !r.hidden) || all[0] || {id: null}).id;
+  return room(S.room);
+}
+
+function pickRoom(id) {
+  if (!room(id)) return;
+  S.room = id;
+  renderRooms();
+  renderX();
+  renderOverlay();
+  const r = room(id);
+  say(r.name + " picked.");
+}
+
+function field(labelText, ...nodes) {
+  const row = el("div", "field"), l = el("span", "field-label", labelText), body = el("div", "row");
+  body.append(...nodes);
+  row.append(l, body);
+  return row;
+}
+
+function renderRoomChips() {
+  const box = $("room-chips"), picked = pickedRoom();
+  box.replaceChildren();
+  for (const r of rooms()) {
+    const b = el("button", "chip" + (picked && r.id === picked.id ? " on" : "") + (r.hidden ? " hidden-room" : ""), r.name);
+    b.type = "button";
+    b.dataset.pick = String(r.id);
+    b.setAttribute("aria-pressed", String(!!picked && r.id === picked.id));
+    box.append(b);
+  }
+}
+
 function renderRooms() {
   const body = $("rooms-body"), info = S.rooms;
   body.replaceChildren();
+  renderRoomChips();
   const notes = [];
   if (!info) notes.push("Per-room settings are not available: " + S.roomsWhy);
   else if (!info.map) notes.push("Per-room settings need the live map: none yet.");
@@ -793,63 +837,132 @@ function renderRooms() {
   $("rooms-note").textContent = notes.join(" ");
   const types = S.map && S.map.room_types ? Object.entries(S.map.room_types) : [];
   const live = info && info.rooms ? info.rooms : [];
+  const picked = pickedRoom();
   for (const r of rooms()) {
-    const set = live.find(x => x.id === r.id) || {}, tr = el("tr"), name = r.name;
-    tr.append(el("th", null, name + " (" + r.id + ")"));
-    tr.lastChild.scope = "row";
-    let td = el("td"), row = el("div", "row");
+    // every room keeps its card (a floor change on another room is still saved by "every changed floor"); one is shown
+    const set = live.find(x => x.id === r.id) || {}, card = el("div", "room-card"), name = r.name;
+    card.dataset.room = String(r.id);
+    card.hidden = !picked || r.id !== picked.id;
+    card.append(el("h3", null, name + " (room " + r.id + ")"));
     const input = el("input");
     input.id = "rn-" + r.id;
     input.type = "text";
     input.maxLength = 40;
+    input.placeholder = name;
     input.setAttribute("aria-label", "New name for " + name);
-    row.append(input, button("Rename", "rename-room", {room: r.id}, "Rename " + name));
-    td.append(row);
-    tr.append(td);
-    td = el("td");
-    row = el("div", "row");
-    row.append(select("rt-" + r.id, "Room type of " + name, [["", "?"], ...types], r.type || ""),
-      button("Set type", "room-type", {room: r.id}, "Set the type of " + name));
-    td.append(row);
-    tr.append(td);
-    td = el("td");
-    td.append(el("span", null, r.hidden ? "Hidden " : "Shown "),
-      button(r.hidden ? "Show" : "Hide", "room-hidden", {room: r.id, hidden: !r.hidden}, (r.hidden ? "Show " : "Hide ") + name));
-    tr.append(td);
-    td = el("td");
+    card.append(field("Name", input, button("Rename", "rename-room", {room: r.id}, "Rename " + name)));
+    card.append(field("Type", select("rt-" + r.id, "Room type of " + name, [["", "?"], ...types], r.type || ""),
+      button("Set type", "room-type", {room: r.id}, "Set the type of " + name)));
+    card.append(field("On the map", el("span", null, r.hidden ? "Hidden" : "Shown"),
+      button(r.hidden ? "Show" : "Hide", "room-hidden", {room: r.id, hidden: !r.hidden}, (r.hidden ? "Show " : "Hide ") + name)));
     if (!r.hidden && info && info.map) {
-      td.append(el("span", null, set.order ? "#" + set.order + " " : "not set "),
-        button("Up", "room-order", {room: r.id, step: -1}, "Clean " + name + " earlier"),
-        button("Down", "room-order", {room: r.id, step: 1}, "Clean " + name + " later"));
+      card.append(field("Cleaning order", el("span", null, set.order ? "#" + set.order : "not set"),
+        button("Earlier", "room-order", {room: r.id, step: -1}, "Clean " + name + " earlier"),
+        button("Later", "room-order", {room: r.id, step: 1}, "Clean " + name + " later")));
     }
-    tr.append(td);
-    td = el("td");
     if (info && info.map) {
-      row = el("div", "row");
-      row.append(select("su-" + r.id, "Suction for " + name, [["", "?"], ...SUCTION.map((t, i) => [i, t])], set.suction),
-        select("wa-" + r.id, "Water for " + name, [["", "?"], ...Object.entries(WATER)], set.water_level),
-        select("ti-" + r.id, "Passes for " + name, [["", "?"], [1, "1 pass"], [2, "2 passes"], [3, "3 passes"]], set.times),
-        button("Save", "room-settings", {room: r.id}, "Save cleaning settings of " + name));
-      const more = el("div", "row");
-      more.append(select("mo-" + r.id, "Mode for " + name, [["", "mode ?"], ...MODES], set.mode),
+      card.append(field("Cleaning",
+        select("su-" + r.id, "Suction for " + name, [["", "suction ?"], ...SUCTION.map((t, i) => [i, t])], set.suction),
+        select("wa-" + r.id, "Water for " + name, [["", "water ?"], ...Object.entries(WATER)], set.water_level),
+        select("ti-" + r.id, "Passes for " + name, [["", "passes ?"], [1, "1 pass"], [2, "2 passes"], [3, "3 passes"]], set.times)));
+      const more = el("details", "more");
+      more.append(el("summary", null, "More cleaning settings"));
+      const row = el("div", "row");
+      row.append(select("mo-" + r.id, "Mode for " + name, [["", "mode ?"], ...MODES], set.mode),
         select("ro-" + r.id, "Route for " + name, [["", "route ?"], ...NUMBERS(16, "route")], set.route),
         select("mw-" + r.id, "Mop water for " + name, [["", "mop water ?"], ...NUMBERS(16, "mop water")], set.mop_water),
         select("me-" + r.id, "Mop effect for " + name, [["", "mop effect ?"], ...NUMBERS(4, "mop effect")], set.mop_effect),
         select("mt-" + r.id, "Mop temperature for " + name, [["", "mop temp ?"], [0, "Normal"], [1, "Warm"]], set.mop_temp));
-      td.append(row, more);
-    }
-    tr.append(td);
-    td = el("td");
-    if (info && info.map) {
-      row = el("div", "row");
-      row.append(select("fm-" + r.id, "Floor of " + name, [["", "?"], ...Object.entries(MATERIAL)], set.material),
+      more.append(row);
+      card.append(more, el("div", "row"));
+      card.lastChild.append(button("Save cleaning settings", "room-settings", {room: r.id}, "Save cleaning settings of " + name));
+      card.append(field("Floor",
+        select("fm-" + r.id, "Floor of " + name, [["", "?"], ...Object.entries(MATERIAL)], set.material),
         select("fd-" + r.id, "Wood direction of " + name, [[0, "Horizontal"], [90, "Vertical"]], set.direction),
-        button("Save", "room-floor", {room: r.id}, "Save floor of " + name));
-      td.append(row);
+        button("Save", "room-floor", {room: r.id}, "Save floor of " + name)));
     }
-    tr.append(td);
-    body.append(tr);
+    body.append(card);
   }
+}
+
+// Rooms whose boxes touch or overlap the given room's box (within two grid cells): its likely neighbours.
+function neighbours(r) {
+  if (!r || r.x0 === null) return new Set();
+  const d = 2 * (S.map ? S.map.grid : 50);
+  return new Set(rooms().filter(o => o.id !== r.id && o.x0 !== null && o.x0 <= r.x1 + d && o.x1 >= r.x0 - d &&
+    o.y0 <= r.y1 + d && o.y1 >= r.y0 - d).map(o => o.id));
+}
+
+// ---- which room is under a map pixel: each room's flat colour flood-filled from its label point, once per image
+function roomMask() {
+  const img = $("map-img"), m = S.map;
+  if (!m || !m.map || img.hidden || !img.complete || !img.naturalWidth) return null;
+  const key = img.currentSrc + "|" + rooms().map(r => r.id + ":" + r.x + "," + r.y).join(";");
+  if (S.mask && S.mask.key === key) return S.mask;
+  const w = img.naturalWidth, h = img.naturalHeight, ids = new Uint8Array(w * h);
+  let data;
+  try {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d", {willReadFrequently: true});
+    ctx.drawImage(img, 0, 0);
+    data = ctx.getImageData(0, 0, w, h).data;
+  } catch (e) {
+    S.mask = {key, w, h, ids: null};
+    return S.mask;
+  }
+  const sx = w / (m.width * m.scale), sy = h / (m.height * m.scale);
+  for (const r of rooms()) {
+    if (r.x === null || r.id > 255) continue;
+    const p = toPx(m, r.x, r.y), x = Math.floor(p.x * sx), y = Math.floor(p.y * sy);
+    if (x < 0 || y < 0 || x >= w || y >= h || ids[y * w + x]) continue;
+    const k0 = (y * w + x) * 4, c = [data[k0], data[k0 + 1], data[k0 + 2]];
+    if (data[k0 + 3] < 200 || Math.max(...c) - Math.min(...c) < 25) continue;  // wall or floor grey, not a room
+    const stack = [y * w + x];
+    ids[y * w + x] = r.id;
+    while (stack.length) {
+      const i = stack.pop(), px = i % w, py = (i - px) / w;
+      for (const j of [px > 0 ? i - 1 : -1, px < w - 1 ? i + 1 : -1, py > 0 ? i - w : -1, py < h - 1 ? i + w : -1]) {
+        if (j < 0 || ids[j]) continue;
+        const k = j * 4;
+        if (data[k + 3] < 200 || Math.abs(data[k] - c[0]) + Math.abs(data[k + 1] - c[1]) + Math.abs(data[k + 2] - c[2]) > 30) continue;
+        ids[j] = r.id;
+        stack.push(j);
+      }
+    }
+  }
+  S.mask = {key, w, h, ids, sx, sy};
+  return S.mask;
+}
+
+function roomAt(p) {
+  const mask = roomMask();
+  if (mask && mask.ids) {
+    const x = Math.floor(p.x * mask.sx), y = Math.floor(p.y * mask.sy);
+    if (x >= 0 && y >= 0 && x < mask.w && y < mask.h && mask.ids[y * mask.w + x]) return mask.ids[y * mask.w + x];
+  }
+  const q = toMm(S.map, p);  // fallback: the smallest room box around the point
+  const hits = rooms().filter(r => r.x0 !== null && q.x >= r.x0 && q.x <= r.x1 && q.y >= r.y0 && q.y <= r.y1);
+  hits.sort((a, b) => (a.x1 - a.x0) * (a.y1 - a.y0) - (b.x1 - b.x0) * (b.y1 - b.y0));
+  return hits.length ? hits[0].id : null;
+}
+
+// The picked room as one SVG path of pixel runs, so it follows the room's real outline.
+function roomPath(id) {
+  const mask = roomMask();
+  if (!mask || !mask.ids) return null;
+  const parts = [];
+  for (let y = 0; y < mask.h; y++) {
+    let x = 0;
+    while (x < mask.w) {
+      if (mask.ids[y * mask.w + x] !== id) { x++; continue; }
+      const x0 = x;
+      while (x < mask.w && mask.ids[y * mask.w + x] === id) x++;
+      parts.push("M" + x0 / mask.sx + " " + y / mask.sy + "h" + (x - x0) / mask.sx + "v" + 1 / mask.sy + "h" + -(x - x0) / mask.sx + "z");
+    }
+  }
+  return parts.length ? parts.join("") : null;
 }
 
 function renderMaps() {
@@ -907,20 +1020,33 @@ function fill(id, options) {
 function renderX() {
   const on = !!(S.map && S.map.destructive_enabled === true);
   $("x-panel").disabled = !on;
+  $("x-rooms").disabled = !on;
+  $("x-rooms-state").textContent = on ? "Available. Each one takes a backup first and checks that the robot is on " +
+    "its dock with no task. It cannot be undone." : "Off: turn on the map_destructive option to merge or split rooms. " +
+    "A backup of the map is taken before each one.";
   $("x-state").textContent = on ? "Available. Each edit takes a backup first and checks that the robot is on its " +
     "dock with no task. It cannot be undone." : "Off: turn on the map_destructive option to use these. A backup of the map " +
     "is taken before each one, and a vault archive can be restored.";
   const visible = rooms().filter(r => !r.hidden).map(r => [r.id, r.name]);
   fill("x-merge-a", visible);
+  fill("x-split-room", visible);
+  const picked = pickedRoom();
+  if (picked && !picked.hidden) {
+    $("x-merge-a").value = String(picked.id);
+    $("x-split-room").value = String(picked.id);
+  }
+  const near = neighbours(picked);
   const box = $("x-merge-rooms"), kept = keepValues(box);
   box.replaceChildren();
-  for (const [id, name] of visible) {
-    const l = el("label", null, name);
+  const order = visible.filter(([id]) => near.has(id)).concat(visible.filter(([id]) => !near.has(id)));
+  for (const [id, name] of order) {
+    if (picked && id === picked.id) continue;  // the room that stays is never ticked
+    const l = el("label", null, name + (near.has(id) ? " (next to it)" : "")), pair = el("span", "pick");
     l.htmlFor = "xm-" + id;
-    box.append(checkbox("xm-" + id, "Merge " + name, false), l);
+    pair.append(checkbox("xm-" + id, "Merge " + name + " into " + (picked ? picked.name : "the first room"), false), l);
+    box.append(pair);
   }
   restoreValues(box, kept);
-  fill("x-split-room", visible);
   const id = S.map && S.map.map ? S.map.map_id : null;
   fill("x-restore-name", (S.vault || []).filter(e => e.map_id === id && e.kind === "archive")
     .map(e => [e.name, e.time + (e.kept ? ", kept" : "")]));
@@ -960,7 +1086,15 @@ function furnAt(p) {
 
 function onDown(e) {
   const mode = $("draw-mode").value;
-  if (!mode || !S.map || !S.map.map) return;
+  if (!S.map || !S.map.map) return;
+  if (!mode) {
+    const id = roomAt(svgPoint(e));
+    if (id !== null) {
+      pickRoom(id);
+      showTab("rooms");
+    }
+    return;
+  }
   const p = svgPoint(e);
   S.drag = {a: p, b: p};
   if (mode === "furniture") {
@@ -1052,6 +1186,7 @@ function onMode() {
 function addShape(mode, item) {
   if (mode === "split") {
     S.splitLine = item;
+    $("draw-mode").value = "";  // one line per split: tapping the map picks rooms again
   } else if (mode === "carpet_rect" || mode === "carpet_ellipse") {
     const ell = mode === "carpet_ellipse";
     S.carpetAdd.push({shape: ell ? "ellipse" : "rect", coords: ell ? ellipse(item) : item, box: item,
@@ -1558,9 +1693,15 @@ async function doMerge() {
   await xSend("api/mapedit/x/merge", body, "x-merge-confirm");
 }
 
+function doSplitDraw() {
+  $("draw-mode").value = "split";
+  onMode();
+  say("Drag a line across " + (pickedRoom() ? pickedRoom().name : "the room") + " on the map, from wall to wall.");
+}
+
 async function doSplit() {
   if (!S.splitLine) {
-    say("Draw the split line first (shape \"Split line\").");
+    say("Draw the split line first: press \"Draw the split line on the map\".");
     return;
   }
   const body = {map_id: S.map.map_id, room: int("x-split-room"), line: S.splitLine};
@@ -1599,7 +1740,7 @@ const CLICKS = {
   "mf-off": doMultiFloorOff,
   "undo": doUndo, "backup": doBackup, "map-select-btn": doSelectMap, "map-rename-btn": doRenameMap,
   "map-rotate-btn": doRotateMap, "x-merge": doMerge, "x-split": doSplit, "x-delete": doDelete, "x-temp": doTemp,
-  "x-restore": doRestore, "x-mapping": doMapping,
+  "x-restore": doRestore, "x-mapping": doMapping, "x-split-draw": doSplitDraw,
 };
 const ROW_ACTIONS = {
   "rename-room": doRenameRoom, "room-type": doRoomType, "room-hidden": doRoomHidden, "room-order": doRoomOrder,
@@ -1631,7 +1772,44 @@ async function run(fn, arg) {
   }
 }
 
+// Tabs: one panel shown at a time; the choice is kept in the URL hash, so a reload stays on the same tab.
+const TABS = ["rooms", "zones", "carpets", "maps", "schedules"];
+
+function showTab(name) {
+  const tab = TABS.includes(name) ? name : TABS[0];
+  for (const t of TABS) {
+    const on = t === tab;
+    $("tab-" + t).setAttribute("aria-selected", String(on));
+    $("tab-" + t).tabIndex = on ? 0 : -1;
+    $("panel-" + t).hidden = !on;
+  }
+  try {
+    if (location.hash !== "#" + tab) history.replaceState(null, "", "#" + tab);
+  } catch (e) {
+    // a page without a history entry of its own (a preview) just does not keep the tab
+  }
+}
+
+function onTabKey(e) {
+  const i = TABS.indexOf(e.target.dataset.tab), step = {ArrowRight: 1, ArrowLeft: -1}[e.key];
+  if (i < 0 || !step) return;
+  const next = TABS[(i + step + TABS.length) % TABS.length];
+  showTab(next);
+  $("tab-" + next).focus();
+}
+
 function wire() {
+  for (const t of TABS) $("tab-" + t).addEventListener("click", () => showTab(t));
+  $("tab-" + TABS[0]).parentElement.addEventListener("keydown", onTabKey);
+  showTab(location.hash.slice(1));
+  $("room-chips").addEventListener("click", e => {
+    const b = e.target.closest("button[data-pick]");
+    if (b) pickRoom(Number(b.dataset.pick));
+  });
+  $("map-img").addEventListener("load", () => {
+    S.mask = null;
+    renderOverlay();
+  });
   for (const [id, fn] of Object.entries(CLICKS)) $(id).addEventListener("click", () => run(fn));
   document.addEventListener("click", e => {
     const b = e.target.closest("button[data-act]");

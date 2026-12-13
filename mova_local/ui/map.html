@@ -14,38 +14,16 @@
   <button type="button" id="reload">Reload</button>
 </header>
 
-<main>
-<section aria-labelledby="h-view">
+<main class="editor">
+<section aria-labelledby="h-view" class="map-pane">
   <h2 id="h-view">Saved map</h2>
   <p id="map-note" class="note"></p>
   <div id="stage">
     <img id="map-img" alt="Image of the selected saved map" hidden>
     <svg id="overlay" role="img" aria-label="Rooms, zones, robot and dock drawn over the map"></svg>
   </div>
-  <ul class="legend" aria-label="Legend">
-    <li><span class="swatch no-go" aria-hidden="true"></span>No-go zone: solid outline, label NG</li>
-    <li><span class="swatch no-mop" aria-hidden="true"></span>No-mop zone: dashed outline, label NM</li>
-    <li><span class="swatch wall" aria-hidden="true"></span>Virtual wall: thick line, label W</li>
-    <li><span class="swatch split" aria-hidden="true"></span>Split line (destructive edits): dotted line</li>
-    <li><span class="swatch sill" aria-hidden="true"></span>Threshold: line, label T (impassable: dashed, IT)</li>
-    <li><span class="swatch ramp" aria-hidden="true"></span>Ramp: dotted outline, label R</li>
-    <li><span class="swatch curtain" aria-hidden="true"></span>Curtain: wavy dashed line, label C</li>
-    <li><span class="swatch low" aria-hidden="true"></span>Low-lying area: double outline, label L</li>
-    <li><span class="swatch carpet" aria-hidden="true"></span>Carpet: hatched outline, label K</li>
-    <li><span class="swatch furniture" aria-hidden="true"></span>Furniture: grey box with its name</li>
-    <li><span class="swatch fp-wall" aria-hidden="true"></span>Room outline (walls and doors): thin line, doors
-      thick; the picked wall is wider, its new position dashed</li>
-    <li>Cruise points: small squares labelled P1, P2...</li>
-    <li>Robot and dock: circles labelled Robot and Dock</li>
-  </ul>
-</section>
-
-<section aria-labelledby="h-zones">
-  <h2 id="h-zones">Zones</h2>
-  <p class="note">Pick a shape, then drag on the map, or type the corners in millimetres. Changes stay on this page
-    until you send them. Each send replaces the whole list of that kind on the robot and can be undone below.
-    Send one group at a time, then wait for the robot to upload the map again (up to two minutes).</p>
-  <div class="row">
+  <div class="tools">
+  <div class="row draw">
     <label for="draw-mode">Shape to draw</label>
     <select id="draw-mode">
       <option value="">Nothing (look only)</option>
@@ -64,6 +42,8 @@
       <option value="split">Split line (destructive edits)</option>
     </select>
   </div>
+  <details>
+    <summary>Type coordinates instead (mm)</summary>
   <div class="row">
     <label for="shape-x0">x0</label><input id="shape-x0" type="number" step="1">
     <label for="shape-y0">y0</label><input id="shape-y0" type="number" step="1">
@@ -71,6 +51,94 @@
     <label for="shape-y1">y1</label><input id="shape-y1" type="number" step="1">
     <button type="button" id="shape-add">Add this shape</button>
   </div>
+  </details>
+  <details>
+    <summary>Legend</summary>
+    <ul class="legend" aria-label="Legend">
+    <li><span class="swatch no-go" aria-hidden="true"></span>No-go zone: solid outline, label NG</li>
+    <li><span class="swatch no-mop" aria-hidden="true"></span>No-mop zone: dashed outline, label NM</li>
+    <li><span class="swatch wall" aria-hidden="true"></span>Virtual wall: thick line, label W</li>
+    <li><span class="swatch split" aria-hidden="true"></span>Split line (destructive edits): dotted line</li>
+    <li><span class="swatch sill" aria-hidden="true"></span>Threshold: line, label T (impassable: dashed, IT)</li>
+    <li><span class="swatch ramp" aria-hidden="true"></span>Ramp: dotted outline, label R</li>
+    <li><span class="swatch curtain" aria-hidden="true"></span>Curtain: wavy dashed line, label C</li>
+    <li><span class="swatch low" aria-hidden="true"></span>Low-lying area: double outline, label L</li>
+    <li><span class="swatch carpet" aria-hidden="true"></span>Carpet: hatched outline, label K</li>
+    <li><span class="swatch furniture" aria-hidden="true"></span>Furniture: grey box with its name</li>
+    <li><span class="swatch fp-wall" aria-hidden="true"></span>Room outline (walls and doors): thin line, doors
+      thick; the picked wall is wider, its new position dashed</li>
+    <li>Cruise points: small squares labelled P1, P2...</li>
+    <li>Robot and dock: circles labelled Robot and Dock</li>
+  </ul>
+  </details>
+  </div>
+</section>
+<div class="side">
+<nav class="tabs" role="tablist" aria-label="Map editor sections">
+  <button type="button" role="tab" id="tab-rooms" data-tab="rooms" aria-controls="panel-rooms" aria-selected="false">Rooms</button>
+  <button type="button" role="tab" id="tab-zones" data-tab="zones" aria-controls="panel-zones" aria-selected="false">Zones</button>
+  <button type="button" role="tab" id="tab-carpets" data-tab="carpets" aria-controls="panel-carpets" aria-selected="false">Carpets</button>
+  <button type="button" role="tab" id="tab-maps" data-tab="maps" aria-controls="panel-maps" aria-selected="false">Maps</button>
+  <button type="button" role="tab" id="tab-schedules" data-tab="schedules" aria-controls="panel-schedules" aria-selected="false">Schedules</button>
+</nav>
+<div class="panel" id="panel-rooms" role="tabpanel" aria-labelledby="tab-rooms" hidden>
+<section aria-labelledby="h-rooms">
+  <h2 id="h-rooms">Rooms</h2>
+  <p class="note">Tap a room on the map (with the shape "Nothing") or pick it here.</p>
+  <div id="room-chips" class="chips" role="group" aria-label="Pick a room"></div>
+  <p id="rooms-note" class="note"></p>
+  <div id="rooms-body"></div>
+  <div class="row">
+    <button type="button" id="floors-send">Save every changed floor in one edit</button>
+  </div>
+</section>
+<section aria-labelledby="h-xrooms">
+  <h2 id="h-xrooms">Merge or split</h2>
+  <p id="x-rooms-state" class="warn">Off: turn on the map_destructive option to merge or split rooms. A backup of the
+    map is taken before each one.</p>
+  <fieldset id="x-rooms" disabled>
+    <legend>These cannot be undone. Each one needs the room's name typed in.</legend>
+    <h3>Merge other rooms into this one</h3>
+    <p class="note">This room keeps its name; the ticked rooms become part of it. Rooms next to it are listed first.</p>
+    <div class="row" hidden>
+      <label for="x-merge-a">Room that stays (its name is the one to type)</label><select id="x-merge-a"></select>
+    </div>
+    <div id="x-merge-rooms" class="row" role="group" aria-label="Rooms to merge into the first room"></div>
+    <div class="row">
+      <input id="x-merge-nobackup" type="checkbox"><label for="x-merge-nobackup">Go on if the backup fails</label>
+    </div>
+    <div class="row">
+      <label for="x-merge-confirm">Type this room's name</label>
+      <input id="x-merge-confirm" type="text" autocomplete="off" spellcheck="false">
+      <span id="x-merge-hint" class="hint"></span>
+      <button type="button" id="x-merge">Merge rooms</button>
+    </div>
+    <h3>Split this room</h3>
+    <div class="row" hidden>
+      <label for="x-split-room">Room to split</label><select id="x-split-room"></select>
+    </div>
+    <div class="row">
+      <button type="button" id="x-split-draw">Draw the split line on the map</button>
+      <span id="x-split-line" class="hint">Drag a line across the room, from wall to wall.</span>
+    </div>
+    <div class="row">
+      <input id="x-split-nobackup" type="checkbox"><label for="x-split-nobackup">Go on if the backup fails</label>
+    </div>
+    <div class="row">
+      <label for="x-split-confirm">Type the room's name</label>
+      <input id="x-split-confirm" type="text" autocomplete="off" spellcheck="false">
+      <span id="x-split-hint" class="hint"></span>
+      <button type="button" id="x-split">Split room</button>
+    </div>
+  </fieldset>
+</section>
+</div>
+<div class="panel" id="panel-zones" role="tabpanel" aria-labelledby="tab-zones" hidden>
+<section aria-labelledby="h-zones">
+  <h2 id="h-zones">Zones</h2>
+  <p class="note">Pick a shape under the map, then drag on the map, or type the corners in millimetres. Changes stay on this page
+    until you send them. Each send replaces the whole list of that kind on the robot and can be undone below.
+    Send one group at a time, then wait for the robot to upload the map again (up to two minutes).</p>
   <h3>No-go, no-mop and virtual walls</h3>
   <ul id="zone-list" aria-label="Zones on the map"></ul>
   <div class="row">
@@ -88,7 +156,25 @@
   <ul id="low-list" aria-label="Low-lying areas on the map"></ul>
   <button type="button" id="low-send">Send low-lying area changes</button>
 </section>
-
+<section id="sec-walls" aria-labelledby="h-walls" hidden>
+  <h2 id="h-walls">Walls and doors</h2>
+  <p class="note">The room outlines the robot drew. Pick a wall and where it goes: x of an upright wall, y of a flat
+    one, in millimetres. As in the app it moves in 10 cm steps, at most 5 m from where the robot drew it, and never
+    past the next parallel wall. The same wall in the room next door, the walls joining it and a door on it move with
+    it (a door cannot move on its own). One wall per send; it can be undone below.</p>
+  <div class="row">
+    <label for="wall-pick">Wall</label>
+    <select id="wall-pick"></select>
+    <label for="wall-pos">New position (mm)</label>
+    <input id="wall-pos" type="number" step="100">
+    <button type="button" id="wall-minus">Minus 10 cm</button>
+    <button type="button" id="wall-plus">Plus 10 cm</button>
+    <button type="button" id="wall-send">Send wall move</button>
+    <button type="button" id="wall-reset">Reset all walls</button>
+  </div>
+</section>
+</div>
+<div class="panel" id="panel-carpets" role="tabpanel" aria-labelledby="tab-carpets" hidden>
 <section aria-labelledby="h-carpets">
   <h2 id="h-carpets">Carpets</h2>
   <p class="note">Draw with the shape "Carpet rectangle" or "Carpet ellipse". The settings below apply to the next
@@ -119,7 +205,6 @@
   <p id="cleanset-note" class="note"></p>
   <ul id="cleanset-list" aria-label="Cleaning settings per carpet"></ul>
 </section>
-
 <section id="sec-furniture" aria-labelledby="h-furniture" hidden>
   <h2 id="h-furniture">Furniture</h2>
   <p class="note">Pick a type, choose the shape "Furniture", then click on the map to place it. Drag an item to move
@@ -134,42 +219,8 @@
     <button type="button" id="furn-discard">Discard furniture changes</button>
   </div>
 </section>
-
-<section id="sec-walls" aria-labelledby="h-walls" hidden>
-  <h2 id="h-walls">Walls and doors</h2>
-  <p class="note">The room outlines the robot drew. Pick a wall and where it goes: x of an upright wall, y of a flat
-    one, in millimetres. As in the app it moves in 10 cm steps, at most 5 m from where the robot drew it, and never
-    past the next parallel wall. The same wall in the room next door, the walls joining it and a door on it move with
-    it (a door cannot move on its own). One wall per send; it can be undone below.</p>
-  <div class="row">
-    <label for="wall-pick">Wall</label>
-    <select id="wall-pick"></select>
-    <label for="wall-pos">New position (mm)</label>
-    <input id="wall-pos" type="number" step="100">
-    <button type="button" id="wall-minus">Minus 10 cm</button>
-    <button type="button" id="wall-plus">Plus 10 cm</button>
-    <button type="button" id="wall-send">Send wall move</button>
-    <button type="button" id="wall-reset">Reset all walls</button>
-  </div>
-</section>
-
-<section aria-labelledby="h-rooms">
-  <h2 id="h-rooms">Rooms</h2>
-  <p id="rooms-note" class="note"></p>
-  <div class="scroll">
-    <table id="rooms-table">
-      <caption>Rooms of the selected map</caption>
-      <thead><tr><th scope="col">Room</th><th scope="col">Name</th><th scope="col">Type</th>
-        <th scope="col">Shown</th><th scope="col">Order</th><th scope="col">Cleaning</th><th scope="col">Floor</th></tr>
-      </thead>
-      <tbody id="rooms-body"></tbody>
-    </table>
-  </div>
-  <div class="row">
-    <button type="button" id="floors-send">Save every changed floor in one edit</button>
-  </div>
-</section>
-
+</div>
+<div class="panel" id="panel-maps" role="tabpanel" aria-labelledby="tab-maps" hidden>
 <section aria-labelledby="h-maps">
   <h2 id="h-maps">Maps</h2>
   <div class="row">
@@ -193,82 +244,6 @@
     <button type="button" id="map-rotate-btn">Rotate map</button>
   </div>
 </section>
-
-<section aria-labelledby="h-shortcuts">
-  <h2 id="h-shortcuts">Shortcuts</h2>
-  <p id="sc-note" class="note"></p>
-  <button type="button" id="sc-reload">Read shortcuts again</button>
-  <ul id="sc-list" aria-label="Shortcuts"></ul>
-  <p class="note">Run starts a shortcut now: the robot leaves the dock. From Home Assistant, the action
-    vacuum.send_command with the command start_shortcut and its id does the same.</p>
-  <h3>Rooms for a new shortcut, or to replace a shortcut's rooms</h3>
-  <div class="scroll">
-    <table>
-      <caption>Tick the rooms, in cleaning order of their ids</caption>
-      <thead><tr><th scope="col">Room</th><th scope="col">Use</th><th scope="col">Suction</th>
-        <th scope="col">Water</th><th scope="col">Passes</th><th scope="col">Cleaning</th></tr></thead>
-      <tbody id="sc-rooms-body"></tbody>
-    </table>
-  </div>
-  <div class="row">
-    <label for="sc-name">Name of the new shortcut</label>
-    <input id="sc-name" type="text" maxlength="32">
-    <button type="button" id="sc-create">Create shortcut</button>
-  </div>
-  <h3>Delete a shortcut</h3>
-  <p class="warn">This cannot be undone. Its rooms are saved in the add-on's journal first.</p>
-  <div class="row">
-    <label for="sc-delete-id">Shortcut</label><select id="sc-delete-id"></select>
-    <input id="sc-delete-ignore" type="checkbox">
-    <label for="sc-delete-ignore">Delete it even if a schedule runs it</label>
-  </div>
-  <div class="row">
-    <label for="sc-delete-confirm">Type the shortcut's name</label>
-    <input id="sc-delete-confirm" type="text" autocomplete="off" spellcheck="false">
-    <span id="sc-delete-hint" class="hint"></span>
-    <button type="button" id="sc-delete">Delete shortcut</button>
-  </div>
-</section>
-
-<section aria-labelledby="h-cruise">
-  <h2 id="h-cruise">Cruise schedules</h2>
-  <p id="cruise-note" class="note"></p>
-  <button type="button" id="cruise-reload">Read cruise schedules again</button>
-  <ul id="cruise-list" aria-label="Cruise schedules"></ul>
-  <h3>New cruise schedule</h3>
-  <p class="note">Choose the shape "Cruise point" and click on the map for each point, in order (1 to 20).</p>
-  <ol id="cruise-points" aria-label="Points of the new cruise schedule"></ol>
-  <div class="row">
-    <label for="cruise-time">Time</label><input id="cruise-time" type="time">
-    <input id="cruise-enabled" type="checkbox"><label for="cruise-enabled">Enabled</label>
-  </div>
-  <div class="row" role="group" aria-label="Days (none: once)">
-    <input id="cruise-d0" type="checkbox"><label for="cruise-d0">Sun</label>
-    <input id="cruise-d1" type="checkbox"><label for="cruise-d1">Mon</label>
-    <input id="cruise-d2" type="checkbox"><label for="cruise-d2">Tue</label>
-    <input id="cruise-d3" type="checkbox"><label for="cruise-d3">Wed</label>
-    <input id="cruise-d4" type="checkbox"><label for="cruise-d4">Thu</label>
-    <input id="cruise-d5" type="checkbox"><label for="cruise-d5">Fri</label>
-    <input id="cruise-d6" type="checkbox"><label for="cruise-d6">Sat</label>
-  </div>
-  <div class="row">
-    <button type="button" id="cruise-create">Create cruise schedule</button>
-    <button type="button" id="cruise-clear">Clear the points</button>
-  </div>
-</section>
-
-<section aria-labelledby="h-dnd">
-  <h2 id="h-dnd">Do not disturb periods</h2>
-  <p id="dnd-note" class="note"></p>
-  <button type="button" id="dnd-reload">Read periods again</button>
-  <ul id="dnd-list" aria-label="Do not disturb periods"></ul>
-  <div class="row">
-    <label for="dnd-start">Start</label><input id="dnd-start" type="time">
-    <label for="dnd-end">End</label><input id="dnd-end" type="time">
-    <button type="button" id="dnd-add">Add period</button>
-  </div>
-</section>
-
 <section aria-labelledby="h-edits">
   <h2 id="h-edits">Edits</h2>
   <p class="note">Only the newest edit that is not undone can be undone. After an edit, wait until the robot
@@ -276,14 +251,12 @@
   <button type="button" id="undo">Undo the newest edit</button>
   <ol id="edit-list" aria-label="Map edits, newest first"></ol>
 </section>
-
 <section aria-labelledby="h-vault">
   <h2 id="h-vault">Map backups</h2>
   <p class="note">A backup asks the robot to save the selected map and waits up to a minute for the copy.</p>
   <button type="button" id="backup">Back up the map now</button>
   <ul id="vault-list" aria-label="Backups, newest first"></ul>
 </section>
-
 <section aria-labelledby="h-x">
   <h2 id="h-x">Destructive edits</h2>
   <h3>Multi-floor maps</h3>
@@ -307,36 +280,6 @@
     is taken before each one, and a vault archive can be restored.</p>
   <fieldset id="x-panel" disabled>
     <legend>These cannot be undone. Each one needs the exact name typed in.</legend>
-
-    <h3>Merge rooms (2 to 20)</h3>
-    <div class="row">
-      <label for="x-merge-a">First room (its name is the one to type)</label><select id="x-merge-a"></select>
-    </div>
-    <div id="x-merge-rooms" class="row" role="group" aria-label="Rooms to merge into the first room"></div>
-    <div class="row">
-      <input id="x-merge-nobackup" type="checkbox"><label for="x-merge-nobackup">Go on if the backup fails</label>
-    </div>
-    <div class="row">
-      <label for="x-merge-confirm">Type the first room's name</label>
-      <input id="x-merge-confirm" type="text" autocomplete="off" spellcheck="false">
-      <span id="x-merge-hint" class="hint"></span>
-      <button type="button" id="x-merge">Merge rooms</button>
-    </div>
-
-    <h3>Split a room</h3>
-    <div class="row">
-      <label for="x-split-room">Room</label><select id="x-split-room"></select>
-      <span id="x-split-line" class="hint">Draw the line with the shape "Split line".</span>
-    </div>
-    <div class="row">
-      <input id="x-split-nobackup" type="checkbox"><label for="x-split-nobackup">Go on if the backup fails</label>
-    </div>
-    <div class="row">
-      <label for="x-split-confirm">Type the room's name</label>
-      <input id="x-split-confirm" type="text" autocomplete="off" spellcheck="false">
-      <span id="x-split-hint" class="hint"></span>
-      <button type="button" id="x-split">Split room</button>
-    </div>
 
     <h3>Delete the selected map</h3>
     <div class="row">
@@ -389,6 +332,82 @@
     </div>
   </fieldset>
 </section>
+</div>
+<div class="panel" id="panel-schedules" role="tabpanel" aria-labelledby="tab-schedules" hidden>
+<section aria-labelledby="h-shortcuts">
+  <h2 id="h-shortcuts">Shortcuts</h2>
+  <p id="sc-note" class="note"></p>
+  <button type="button" id="sc-reload">Read shortcuts again</button>
+  <ul id="sc-list" aria-label="Shortcuts"></ul>
+  <p class="note">Run starts a shortcut now: the robot leaves the dock. From Home Assistant, the action
+    vacuum.send_command with the command start_shortcut and its id does the same.</p>
+  <h3>Rooms for a new shortcut, or to replace a shortcut's rooms</h3>
+  <div class="scroll">
+    <table>
+      <caption>Tick the rooms, in cleaning order of their ids</caption>
+      <thead><tr><th scope="col">Room</th><th scope="col">Use</th><th scope="col">Suction</th>
+        <th scope="col">Water</th><th scope="col">Passes</th><th scope="col">Cleaning</th></tr></thead>
+      <tbody id="sc-rooms-body"></tbody>
+    </table>
+  </div>
+  <div class="row">
+    <label for="sc-name">Name of the new shortcut</label>
+    <input id="sc-name" type="text" maxlength="32">
+    <button type="button" id="sc-create">Create shortcut</button>
+  </div>
+  <h3>Delete a shortcut</h3>
+  <p class="warn">This cannot be undone. Its rooms are saved in the add-on's journal first.</p>
+  <div class="row">
+    <label for="sc-delete-id">Shortcut</label><select id="sc-delete-id"></select>
+    <input id="sc-delete-ignore" type="checkbox">
+    <label for="sc-delete-ignore">Delete it even if a schedule runs it</label>
+  </div>
+  <div class="row">
+    <label for="sc-delete-confirm">Type the shortcut's name</label>
+    <input id="sc-delete-confirm" type="text" autocomplete="off" spellcheck="false">
+    <span id="sc-delete-hint" class="hint"></span>
+    <button type="button" id="sc-delete">Delete shortcut</button>
+  </div>
+</section>
+<section aria-labelledby="h-cruise">
+  <h2 id="h-cruise">Cruise schedules</h2>
+  <p id="cruise-note" class="note"></p>
+  <button type="button" id="cruise-reload">Read cruise schedules again</button>
+  <ul id="cruise-list" aria-label="Cruise schedules"></ul>
+  <h3>New cruise schedule</h3>
+  <p class="note">Choose the shape "Cruise point" and click on the map for each point, in order (1 to 20).</p>
+  <ol id="cruise-points" aria-label="Points of the new cruise schedule"></ol>
+  <div class="row">
+    <label for="cruise-time">Time</label><input id="cruise-time" type="time">
+    <input id="cruise-enabled" type="checkbox"><label for="cruise-enabled">Enabled</label>
+  </div>
+  <div class="row" role="group" aria-label="Days (none: once)">
+    <input id="cruise-d0" type="checkbox"><label for="cruise-d0">Sun</label>
+    <input id="cruise-d1" type="checkbox"><label for="cruise-d1">Mon</label>
+    <input id="cruise-d2" type="checkbox"><label for="cruise-d2">Tue</label>
+    <input id="cruise-d3" type="checkbox"><label for="cruise-d3">Wed</label>
+    <input id="cruise-d4" type="checkbox"><label for="cruise-d4">Thu</label>
+    <input id="cruise-d5" type="checkbox"><label for="cruise-d5">Fri</label>
+    <input id="cruise-d6" type="checkbox"><label for="cruise-d6">Sat</label>
+  </div>
+  <div class="row">
+    <button type="button" id="cruise-create">Create cruise schedule</button>
+    <button type="button" id="cruise-clear">Clear the points</button>
+  </div>
+</section>
+<section aria-labelledby="h-dnd">
+  <h2 id="h-dnd">Do not disturb periods</h2>
+  <p id="dnd-note" class="note"></p>
+  <button type="button" id="dnd-reload">Read periods again</button>
+  <ul id="dnd-list" aria-label="Do not disturb periods"></ul>
+  <div class="row">
+    <label for="dnd-start">Start</label><input id="dnd-start" type="time">
+    <label for="dnd-end">End</label><input id="dnd-end" type="time">
+    <button type="button" id="dnd-add">Add period</button>
+  </div>
+</section>
+</div>
+</div>
 </main>
 </body>
 </html>
