@@ -55,6 +55,50 @@
   const icon = (name, size = 24) =>
     `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 
+  // Rounder floor plan: the add-on's map is one flat colour per cell, drawn as squares. Each colour's area is blurred
+  // (three box blurs, close to a Gaussian) and every pixel takes the colour that is strongest there. Corners and
+  // stair steps turn into curves, and no gap opens between neighbouring colours. Returns null for an image that is
+  // not a flat-colour map (more than 12 colours), which is then shown as it is.
+  function smoothMap(data, w, h, r) {
+    const n = w * h, labels = new Map(), lab = new Uint8Array(n), colours = [[0, 0, 0, 0]];
+    for (let i = 0; i < n; i++) {
+      const k = i * 4;
+      if (data[k + 3] < 128) continue; // outside: label 0, stays see-through
+      const key = (data[k] << 16) | (data[k + 1] << 8) | data[k + 2];
+      let l = labels.get(key);
+      if (l === undefined) {
+        if (colours.length > 12) return null;
+        l = colours.length;
+        labels.set(key, l);
+        colours.push([data[k], data[k + 1], data[k + 2], 255]);
+      }
+      lab[i] = l;
+    }
+    const best = new Float32Array(n).fill(-1), out = new Uint8ClampedArray(n * 4), win = new Uint8Array(n);
+    let a = new Float32Array(n), b = new Float32Array(n);
+    const pass = (src, dst, len, count, step, stride) => { // box blur of radius r along one axis
+      for (let line = 0; line < count; line++) {
+        const o = line * stride;
+        let sum = 0;
+        for (let j = -r; j <= r; j++) sum += src[o + Math.min(len - 1, Math.max(0, j)) * step];
+        for (let j = 0; j < len; j++) {
+          dst[o + j * step] = sum / (2 * r + 1);
+          sum += src[o + Math.min(len - 1, j + r + 1) * step] - src[o + Math.max(0, j - r) * step];
+        }
+      }
+    };
+    for (let l = 0; l < colours.length; l++) {
+      for (let i = 0; i < n; i++) a[i] = lab[i] === l ? 1 : 0;
+      for (let t = 0; t < 3; t++) {
+        pass(a, b, w, h, 1, w);
+        pass(b, a, h, w, w, 1);
+      }
+      for (let i = 0; i < n; i++) if (a[i] > best[i]) { best[i] = a[i]; win[i] = l; }
+    }
+    for (let i = 0; i < n; i++) out.set(colours[win[i]], i * 4);
+    return out;
+  }
+
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const pretty = (key) => {
     const s = String(key ?? "").replace(/_/g, " ").trim();
@@ -194,7 +238,7 @@
 
     // Room id per image pixel, by flood-filling each room's flat colour from its label point. Cached per image.
     _roomMask(img, points) {
-      const key = `${img.src}|${points.map((p) => `${p.id}:${p.px | 0},${p.py | 0}`).join(";")}`;
+      const key = `${img.dataset.orig || img.src}|${points.map((p) => `${p.id}:${p.px | 0},${p.py | 0}`).join(";")}`;
       if (this._mask?.key === key) return this._mask;
       const w = img.naturalWidth, h = img.naturalHeight;
       let data;
@@ -235,6 +279,30 @@
       return this._mask;
     }
 
+    // Smoothed copy of the map image as a data URL, cached per image address. Blur radius: about one map cell, from the
+    // calibration (px per mm) and the robot's 50 mm cells.
+    _smoothed(img, f) {
+      const src = img.getAttribute("src");
+      if (this._smooth?.src === src) return this._smooth.url;
+      let url = null;
+      try {
+        const w = img.naturalWidth, h = img.naturalHeight, c = document.createElement("canvas");
+        c.width = w; c.height = h;
+        const ctx = c.getContext("2d", { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0);
+        const [x0, y0] = f(0, 0), [x1, y1] = f(1000, 0);
+        const cell = Math.hypot(x1 - x0, y1 - y0) / 20;
+        const r = Math.max(1, Math.min(12, Math.round(cell * 0.5)));
+        const out = smoothMap(ctx.getImageData(0, 0, w, h).data, w, h, r);
+        if (out) {
+          ctx.putImageData(new ImageData(out, w, h), 0, 0);
+          url = c.toDataURL();
+        }
+      } catch (_) { /* a cross-origin image can't be read: show it as it is */ }
+      this._smooth = { src, url };
+      return url;
+    }
+
     _decorateMap(vac) {
       const img = this.shadowRoot.getElementById("mapimg");
       if (!img) return;
@@ -244,6 +312,15 @@
       }
       const f = this._affine();
       if (!f) return;
+      if (!img.dataset.orig) { // first look at this image: show the smoothed one, then come back here when it loads
+        const url = this._smoothed(img, f);
+        img.dataset.orig = img.getAttribute("src");
+        if (url) {
+          img.addEventListener("load", () => this._decorateMap(vac), { once: true });
+          img.src = url;
+          return;
+        }
+      }
       const points = this._roomPoints(f);
       const mask = this._roomMask(img, points);
       const running = ["cleaning", "paused", "returning"].includes(vac.state);
@@ -430,8 +507,9 @@
       if (this._config.show_map && usable(map) && map.attributes.entity_picture) {
         const sep = map.attributes.entity_picture.includes("?") ? "&" : "?";
         const src = `${map.attributes.entity_picture}${sep}v=${encodeURIComponent(map.attributes.updated_at || "")}`;
+        const smooth = this._smooth?.src === src && this._smooth.url; // already smoothed: no flash of the square map
         return `<div class="hero map"><div class="map-wrap" data-action="map">
-            <img id="mapimg" src="${esc(src)}" alt="Floor plan"><div class="hl"></div><div class="labels"></div></div>${badge}</div>`;
+            <img id="mapimg" src="${esc(smooth || src)}" ${smooth ? `data-orig="${esc(src)}"` : ""} alt="Floor plan"><div class="hl"></div><div class="labels"></div></div>${badge}</div>`;
       }
       return `<div class="hero">${ROBOT_SVG}${badge}</div>`;
     }

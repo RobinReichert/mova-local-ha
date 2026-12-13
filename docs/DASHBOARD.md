@@ -63,6 +63,8 @@ The card finds each room on the map image by its flat colour, starting at the ro
 
 Rooms hidden in the app or on the add-on's map page are left out: no name on the map, and they can't be picked. This needs add-on 0.3.19 or later, which marks them `hidden` in the camera's `rooms` attribute. From 0.3.20 the add-on also leaves them and their own walls out of the map image (a wall shared with a shown room stays).
 
+The card draws the map a little rounder than the add-on's image: each colour is softened by about half a map cell, so corners and stair steps on diagonal walls become smooth. Picking rooms works on the rounded picture.
+
 ## Demo
 
 `dashboard/demo.html` runs the card with made-up states: docked, cleaning, paused, CleanGenius on, error, offline, and light or dark. Service calls are listed next to the card instead of being sent. Open it through any local web server from the `dashboard` folder (for example `python3 -m http.server --directory dashboard`), because browsers don't load the card script from a `file://` page.
