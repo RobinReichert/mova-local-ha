@@ -98,6 +98,8 @@
     map is taken before each one.</p>
   <fieldset id="x-rooms" disabled>
     <legend>These cannot be undone. Each one needs the room's name typed in.</legend>
+    <p id="x-rooms-hidden" class="warn" hidden></p>
+    <div id="x-merge-block">
     <h3>Merge other rooms into this one</h3>
     <p class="note">This room keeps its name; the ticked rooms become part of it. Rooms next to it are listed first.</p>
     <div class="row" hidden>
@@ -113,6 +115,8 @@
       <span id="x-merge-hint" class="hint"></span>
       <button type="button" id="x-merge">Merge rooms</button>
     </div>
+    </div>
+    <div id="x-split-block">
     <h3>Split this room</h3>
     <div class="row" hidden>
       <label for="x-split-room">Room to split</label><select id="x-split-room"></select>
@@ -129,6 +133,7 @@
       <input id="x-split-confirm" type="text" autocomplete="off" spellcheck="false">
       <span id="x-split-hint" class="hint"></span>
       <button type="button" id="x-split">Split room</button>
+    </div>
     </div>
   </fieldset>
 </section>

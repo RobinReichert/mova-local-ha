@@ -2,6 +2,10 @@
 
 Earlier versions, from 0.1.6 (public on 5 December 2026), are in the git history.
 
+## 0.3.18
+
+Merge and split on the map page no longer act on another room when the picked room is hidden. Before, picking a hidden room left the forms set to the first shown room, so the typed name was refused. Now the page says the room is hidden and to show it first.
+
 ## 0.3.17
 
 The map page is laid out again. The map stays in view (beside the controls on a wide screen, on top on a phone) and the sections are tabs: Rooms, Zones, Carpets, Maps and Schedules. Tap a room on the map, or its chip, to pick it: it is highlighted along its outline and the Rooms tab shows only its settings (name, type, shown or hidden, cleaning order, cleaning, floor). Merge and split act on the picked room: merge lists the rooms next to it first, and "Draw the split line on the map" starts the line. They keep their safety rules: off unless `map_destructive` is on, a backup first, and the room's name typed in. Dark mode keeps the room names on the map readable. No route or check changed.

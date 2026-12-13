@@ -1031,6 +1031,12 @@ function renderX() {
   fill("x-merge-a", visible);
   fill("x-split-room", visible);
   const picked = pickedRoom();
+  // merge and split act on shown rooms only: say so instead of quietly acting on another room
+  const hiddenPick = !!picked && picked.hidden;
+  $("x-rooms-hidden").hidden = !hiddenPick;
+  $("x-rooms-hidden").textContent = hiddenPick ? picked.name + " is hidden. Show it first (On the map: Show), then " +
+    "merge or split it." : "";
+  for (const id of ["x-merge-block", "x-split-block"]) $(id).hidden = hiddenPick;
   if (picked && !picked.hidden) {
     $("x-merge-a").value = String(picked.id);
     $("x-split-room").value = String(picked.id);
