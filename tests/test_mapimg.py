@@ -386,8 +386,7 @@ def test_camera_vacuum_and_sensor_attributes():
     f1 = live(robot=(LEFT + 2 * GRID + 10, TOP + 2 * GRID + 10, 0), tail=tail)
     a1 = mapimg.camera_attributes(m, f1, on_dock=False, task_open=True)
     assert set(a1) == {"rooms", "calibration_points", "vacuum_position", "charger_position",
-                       "completed_segments", "pending_segments", "updated_at", "map_id", "path",
-                       "path_text"}
+                       "completed_segments", "pending_segments", "updated_at", "map_id", "path"}
     assert a1["completed_segments"] == [A_ID] and a1["pending_segments"] == [B_ID] and a1["map_id"] == 3
     json.dumps(a1)  # publishable as is
     f2 = live(robot=(LEFT + 6 * GRID, TOP + GRID + 5, 90), tail=tail)
@@ -435,15 +434,30 @@ def test_camera_drops_hidden_rooms_but_the_map_page_keeps_them():
 
 
 def test_path_is_parsed_into_lines():
-    assert mapimg.parse_path("M1,2L3,4l1,1M10,10L11,11") == [[(1, 2), (3, 4), (4, 5)], [(10, 10), (11, 11)]]
-    assert mapimg.parse_path("") == [] and mapimg.parse_path(None) == [] and mapimg.parse_path("M1,2") == []
-    assert mapimg.parse_path("junk M5,5 ??L6,-6") == [[(5, 5), (6, -6)]]
+    # S starts a line (absolute), lower case is an absolute point, other upper case a relative step
+    assert mapimg.parse_path("S1,2l3,4L1,1S10,10L1,1") == [[(1, 2), (3, 4), (4, 5)], [(10, 10), (11, 11)]]
+    assert mapimg.parse_path("M1,2l3,4") == [[(1, 2), (3, 4)]]
+    assert mapimg.parse_path("") == [] and mapimg.parse_path(None) == [] and mapimg.parse_path("S1,2") == []
+    assert mapimg.parse_path("junk S5,5 ??L6,-6") == [[(5, 5), (11, -1)]]
+
+
+def test_a_real_path_stays_on_the_map():
+    """The start of a path a MOVA V50 Ultra sent (kitchen lanes, then a corridor piece): every point lands in the
+    room boxes of that map, give or take a turn's width."""
+    real = ("S-6167,238l-6171,1745L12,53L41,28L48,-13L12,-15l-6054,241L1,-37l-5805,-73l-5947,-16l-5952,1742L15,51"
+            "L48,23L46,-22L8,-12l-5831,6L14,-48L48,-17L34,26l-5730,1747S-1156,-753l-1122,-754L8,161L0,27L26,43"
+            "l-998,-450L4,-350L-1,-36")
+    lines = mapimg.parse_path(real)
+    assert [ln[0] for ln in lines] == [(-6167, 238), (-1156, -753)]
+    kitchen, corridor = (-6400, -150, -4700, 2100), (-1200, -1300, 650, 2150)
+    for (x0, y0, x1, y1), ln in zip((kitchen, corridor), lines):
+        assert all(x0 - 150 <= x <= x1 + 150 and y0 - 150 <= y <= y1 + 150 for x, y in ln), ln
 
 
 def test_path_attribute_picks_the_unit_that_fits_the_map():
     m = mapimg.build(make_frame("A"), "A")  # map spans x LEFT..LEFT+W*GRID, y TOP..TOP+H*GRID (mm)
-    mm = f"M{LEFT + 60},{TOP + 60}L{LEFT + 200},{TOP + 60}L{LEFT + 200},{TOP + 200}"
-    cm = f"M{(LEFT + 60) // 10},{(TOP + 60) // 10}L{(LEFT + 200) // 10},{(TOP + 60) // 10}"
+    mm = f"S{LEFT + 60},{TOP + 60}l{LEFT + 200},{TOP + 60}l{LEFT + 200},{TOP + 200}"
+    cm = f"S{(LEFT + 60) // 10},{(TOP + 60) // 10}l{(LEFT + 200) // 10},{(TOP + 60) // 10}"
     assert mapimg.path_attribute(m, mm) == [[LEFT + 60, TOP + 60, LEFT + 200, TOP + 60, LEFT + 200, TOP + 200]]
     assert mapimg.path_attribute(m, cm) == [[LEFT + 60, TOP + 60, LEFT + 200, TOP + 60]]
     assert mapimg.path_attribute(m, "") == []
@@ -451,20 +465,15 @@ def test_path_attribute_picks_the_unit_that_fits_the_map():
 
 def test_path_attribute_is_thinned():
     m = mapimg.build(make_frame("A"), "A")
-    straight = "M0,0" + "".join(f"L{x},0" for x in range(1, 400))  # a straight line keeps its two ends
+    straight = "S0,0" + "".join(f"l{x},0" for x in range(1, 400))  # a straight line keeps its two ends
     assert mapimg.path_attribute(m, straight) in ([[0, 0, 399, 0]], [[0, 0, 3990, 0]])
-    zigzag = "M0,0" + "".join(f"L{i * 300},{(i % 2) * 300}" for i in range(1, 4000))
+    zigzag = "S0,0" + "".join(f"l{i * 300},{(i % 2) * 300}" for i in range(1, 4000))
     assert sum(len(ln) // 2 for ln in mapimg.path_attribute(m, zigzag)) <= mapimg.PATH_POINTS
 
 
 def test_camera_attributes_carry_the_path():
     m = mapimg.build(make_frame("A"), "A")
-    attrs = mapimg.camera_attributes(m, None, True, False, f"M{LEFT + 60},{TOP + 60}L{LEFT + 200},{TOP + 60}")
+    attrs = mapimg.camera_attributes(m, None, True, False, f"S{LEFT + 60},{TOP + 60}l{LEFT + 200},{TOP + 60}")
     assert attrs["path"] == [[LEFT + 60, TOP + 60, LEFT + 200, TOP + 60]]
     assert mapimg.camera_attributes(m, None, True, False)["path"] == []
 
-
-def test_camera_attributes_carry_the_start_of_the_raw_path():
-    m = mapimg.build(make_frame("A"), "A")
-    assert mapimg.camera_attributes(m, None, True, False, "M1,2L3,4")["path_text"] == "M1,2L3,4"
-    assert len(mapimg.camera_attributes(m, None, True, False, "L1,1" * 1000)["path_text"]) == mapimg.PATH_TEXT

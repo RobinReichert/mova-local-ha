@@ -2,9 +2,13 @@
 
 Earlier versions, from 0.1.6 (public on 5 December 2026), are in the git history.
 
+## 0.3.23
+
+The track on the map is drawn right. A real path showed the letters' meaning: `S` starts a line, a lower-case letter is a point on the map (the long lanes), any other upper-case letter a short step from the last point (the turns); the values are millimetres. Before, the steps were read as points, which drew lines to the dock and off the map. The temporary `path_text` attribute of 0.3.22 is gone.
+
 ## 0.3.22
 
-The track drawn from 0.3.21 is wrong on a real robot: the letters in the robot's path string do not mean what was assumed. For now the map camera also has a temporary `path_text` attribute with the first 1,500 characters of the raw path, to learn the format; it goes again once the track is fixed.
+The track drawn from 0.3.21 is wrong on a real robot: the letters in the robot's path string do not mean what was assumed. For now the map camera also has a temporary `path_text` attribute with the first 1,500 characters of the raw path, to learn the format; removed again in 0.3.23.
 
 ## 0.3.21
 

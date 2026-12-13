@@ -387,23 +387,23 @@ def current_room(saved, pos):
 
 # ---------- path ----------
 
-PATH_TEXT = 1500  # characters of the raw path in the temporary `path_text` attribute
 PATH_POINTS = 1500  # at most this many points in the `path` attribute (about 20 kB of JSON)
 _PATH_CMD = re.compile(r"([A-Za-z])(-?\d+),(-?\d+)")
 
 
 def parse_path(text):
-    """The robot's path string from the live frames' `tr` (`M1,2L3,4l5,6`) as lines: [[(x, y), ...], ...].
-    M starts a new line (the robot moved without cleaning), any other upper-case letter draws to the point, a
-    lower-case one draws relative to the last point. Units as sent (see path_scale)."""
+    """The robot's path string from the live frames' `tr` as lines: [[(x, y), ...], ...] [observed, MOVA V50 Ultra,
+    e.g. `S-6167,238l-6171,1745L12,53L41,28`]: `S` (or `M`) starts a new line at an absolute point; a lower-case
+    letter draws a line to an absolute point (the long lanes); any other upper-case letter draws a short step
+    relative to the last point (the turns). Units as sent (see path_scale)."""
     lines, x, y = [], 0, 0
     for op, a, b in _PATH_CMD.findall(text or ""):
         a, b = int(a), int(b)
-        if op.islower():
-            x, y = x + a, y + b
-        else:
+        if op in "SM" or op.islower():
             x, y = a, b
-        if op in "Mm" or not lines:
+        else:
+            x, y = x + a, y + b
+        if op in "SM" or not lines:
             lines.append([(x, y)])
         else:
             lines[-1].append((x, y))
@@ -463,9 +463,7 @@ def camera_attributes(saved, live, on_dock, task_open, path=""):
     return {"rooms": saved.rooms, "calibration_points": saved.calibration,
             "vacuum_position": vacuum_position(saved, live, on_dock), "charger_position": saved.charger,
             "completed_segments": completed, "pending_segments": pending,
-            "updated_at": saved.updated_at, "map_id": saved.map_id, "path": _path_cached(saved, path),
-            # temporary, to learn the path format from a real robot (the letters' meaning is not known yet)
-            "path_text": (path or "")[:PATH_TEXT]}
+            "updated_at": saved.updated_at, "map_id": saved.map_id, "path": _path_cached(saved, path)}
 
 
 _path_memo = [None, None]
