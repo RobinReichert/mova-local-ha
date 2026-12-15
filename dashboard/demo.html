@@ -26,6 +26,7 @@
 <div class="wrap">
   <div class="card"><mova-vacuum-card id="card"></mova-vacuum-card></div>
   <div class="card"><mova-station-card id="station"></mova-station-card></div>
+  <div class="card"><mova-history-card id="history"></mova-history-card></div>
   <div id="log">Service calls appear here.</div>
 </div>
 <script>customElements.define("ha-card", class extends HTMLElement {});</script>
@@ -75,7 +76,7 @@ function base() {
   put(`select.${P}_cleaning_route`, "standard", { options: ["quick", "standard"] });
   put(`select.${P}_mop_temperature`, "normal", { options: ["normal", "warm"] });
   put(`camera.${P}_map`, "idle", { entity_picture: "demo-map.svg", updated_at: ago(600), rooms: ROOMS, calibration_points: CALIBRATION,
-    completed_segments: null, pending_segments: null, path: PATH, vacuum_position: null });
+    map_id: 1, completed_segments: null, pending_segments: null, path: PATH, vacuum_position: null });
   // station
   for (const [k, v] of Object.entries({ clean_water_tank_status: "installed", dirty_water_tank_status: "installed",
     dust_bag_status: "installed", detergent_status: "installed", self_wash_base_status: "idle", auto_empty_status: "idle",
@@ -83,6 +84,21 @@ function base() {
     put(`sensor.${P}_${k}`, v, {});
   }
   for (const k of ["self_clean", "manual_drying", "start_auto_empty"]) put(`button.${P}_${k}`, "unknown", {});
+  // history: [days ago, hour, minutes, m², extra fields]
+  const records = {};
+  for (const [days, hour, min, area, extra] of [[0, 9, 42, 38, { map_id: 1, path: PATH, settings: { cleaning_mode: "sweeping_and_mopping",
+      suction_level: "strong", mop_pad_humidity: "moist", mop_temperature: "warm", cleaning_route: "standard" } }],
+    [1, 18, 12, 9, { completed: false, map_id: 1, path: PATH.slice(-1), settings: { cleaning_mode: "sweeping", suction_level: "turbo", cleaning_route: "quick" } }],
+    [1, 9, 64, 55, { blocked_rooms: { 3: "Blocked by door" }, map_id: 2, path: PATH, settings: { cleaning_mode: "sweeping_and_mopping", custom_rooms: true } }], [3, 10, 71, 58, { cleanup_method: "Cleangenius", settings: { cleangenius: "deep_cleaning" } }],
+    [4, 9, 40, 37, {}], [6, 14, 8, 6, {}], [8, 9, 66, 57, {}], [11, 9, 43, 38, {}]]) {
+    const d = new Date(); d.setDate(d.getDate() - days); d.setHours(hour, 12, 0, 0);
+    records[`r${days}-${hour}`] = { timestamp: d.getTime() / 1000, cleaning_time: `${min} min`, cleaned_area: `${area} m²`, status: "Cleaning",
+      completed: true, cleanup_method: "Default mode", multiple_cleaning_time: 1, pet: false, ...extra };
+  }
+  put(`sensor.${P}_cleaning_history`, new Date(records["r0-9"].timestamp * 1000).toISOString(), { ...records, friendly_name: "Cleaning History" });
+  put(`sensor.${P}_cleaning_count`, "128", { unit_of_measurement: "x" });
+  put(`sensor.${P}_total_cleaned_area`, "4210", { unit_of_measurement: "m²" });
+  put(`sensor.${P}_total_cleaning_time`, "5390", { unit_of_measurement: "min" });
   return s;
 }
 
@@ -122,6 +138,10 @@ const SCENARIOS = {
     s[`button.${P}_self_clean`].state = "unavailable";
     return s;
   },
+  "No history": (s) => {
+    Object.assign(s[`sensor.${P}_cleaning_history`], { state: "unavailable", attributes: {} });
+    return s;
+  },
   "CleanGenius on": (s) => {
     s[`select.${P}_cleangenius`].state = "deep_cleaning";
     s[`vacuum.${P}`].attributes.cleangenius = "Deep cleaning";
@@ -149,7 +169,7 @@ let lines = [];
 
 const station = document.getElementById("station");
 function push() {
-  station.hass = card.hass = {
+  document.getElementById("history").hass = station.hass = card.hass = {
     states, entities: { [`vacuum.${P}`]: { area_id: "hallway" } }, areas: { hallway: { name: "Hallway" } }, devices: {},
     callService(domain, service, data) {
       lines.unshift(`${new Date().toLocaleTimeString()}  ${domain}.${service} ${JSON.stringify(data)}`);
@@ -181,6 +201,7 @@ theme.onclick = () => { document.body.classList.toggle("dark"); document.body.cl
 bar.append(theme);
 
 card.setConfig({ type: "custom:mova-vacuum-card", entity: `vacuum.${P}` });
+document.getElementById("history").setConfig({ type: "custom:mova-history-card", entity: `vacuum.${P}` });
 station.setConfig({ type: "custom:mova-station-card", entity: `vacuum.${P}` });
 scenario(new URLSearchParams(location.search).get("s") || "Docked");
 if (new URLSearchParams(location.search).get("dark")) theme.click();

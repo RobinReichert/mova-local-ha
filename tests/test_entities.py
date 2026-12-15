@@ -436,3 +436,17 @@ def test_select_options_as_the_spec_lists_them():
     assert {s: n for s, (n, _) in e.SELECTS.items()} == {
         "cleangenius": "CleanGenius", "cleaning_mode": "Cleaning Mode", "suction_level": "Suction Level",
         "mop_pad_humidity": "Mop Pad Humidity", "cleaning_route": "Route", "mop_temperature": "Mop Temperature"}
+
+
+def test_clean_settings_name_only_what_applies():
+    def settings(mode, genius=0, custom=0):
+        switches = json.dumps([{"k": e.SMART_HOST, "v": genius}, {"k": e.CLEAN_ROUTE, "v": 1}])
+        return e.clean_settings(cache({(4, 23): mode, (4, 4): 2, (28, 1): 16, (28, 46): 1, (4, 26): custom, (4, 50): switches}))
+    both = {"cleaning_mode": "sweeping_and_mopping", "suction_level": "strong", "mop_pad_humidity": "moist",
+            "mop_temperature": "warm", "cleaning_route": "standard"}
+    assert settings(0) == both
+    assert settings(2) == {"cleaning_mode": "sweeping", "suction_level": "strong", "cleaning_route": "standard"}
+    assert "suction_level" not in settings(1) and settings(1)["mop_pad_humidity"] == "moist"
+    assert settings(0, genius=2) == {"cleangenius": "deep_cleaning"}
+    assert settings(0, custom=1) == {"cleaning_mode": "sweeping_and_mopping", "custom_rooms": True}
+    assert e.clean_settings(cache({})) == {}

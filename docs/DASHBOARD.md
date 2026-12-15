@@ -38,7 +38,7 @@ The add-on doesn't install the card itself: that would need write access to Home
 | `entity` | required | The add-on's vacuum entity. |
 | `prefix` | the vacuum's object id | Prefix of the other entities, for example `mova_v50_ultra` for `select.mova_v50_ultra_cleaning_mode`. Only needed if you renamed entities. |
 | `show_map` | `true` | `false` shows the robot graphic instead of the floor plan. |
-| `title` | the vacuum's name | Name shown at the top. |
+| `title` | none | Name shown at the top. |
 
 ## Entities used
 
@@ -69,7 +69,7 @@ Rooms keep the add-on's colours, toned down to light see-through tints over the 
 
 ## Track
 
-The card draws the robot's track over the map: the current clean's while it runs, else the last clean's. Away from the dock a dot shows where the robot is. The round button in the map's top right corner hides or shows the track; the card remembers the choice in this browser. The track needs add-on 0.3.21 or later.
+While a job runs, the card draws the robot's track over the map, and away from the dock a dot shows where the robot is. The track goes away when the job is done; the history card has the tracks of past cleans. The track needs add-on 0.3.21 or later.
 
 ## Station card
 
@@ -86,6 +86,24 @@ entity: vacuum.mova_v50_ultra
 - **Buttons:** Self clean, Dry mop and Empty bin. They are greyed out when the add-on says the robot can't do it right now.
 
 Options: `entity` (required), `prefix` and `title` (default "Station"), as for the cleaning card. Entities used: `sensor.<P>_clean_water_tank_status`, `_dirty_water_tank_status`, `_dust_bag_status`, `_detergent_status`, `_self_wash_base_status`, `_auto_empty_status`, `_station_drainage_status`, `_drying_progress`, `_drying_left`, `_low_water_warning`, and `button.<P>_self_clean`, `_manual_drying`, `_start_auto_empty`.
+
+## History card
+
+A third card in the same file lists the past cleans. It needs no extra resource either:
+
+```yaml
+type: custom:mova-history-card
+entity: vacuum.mova_v50_ultra
+```
+
+- **Last clean:** its day, area and duration.
+- **Last 7 days:** a bar per day for the cleaned area; point at or tap a bar for that day's area and time. It is built from the newest 20 cleans, so with more than that in a week the oldest days read too low.
+- **Totals:** number of cleans, area and time over the robot's life, as the robot counts them. Tap one for its graph.
+- **Cleans:** grouped by day, with an icon for what was done, start time, mode and intensity, area and duration. A clean that was not finished, or that skipped rooms, is marked red. Tap a clean for its track on the map, the result, all its settings (mode, suction, mop wetness, mop temperature, route, or the CleanGenius level) and the skipped rooms with the reason. The newest 5 are listed; "Show all" lists the rest.
+
+The add-on publishes the newest 20 cleans it has received from the robot, so cleans from before the add-on was installed are only in the totals. Tracks and settings need add-on 0.3.25 or later and are kept for cleans that end after that update. They are drawn on the current map; a clean on another map shows no track.
+
+Options: `entity` (required), `prefix` and `title` (default "History"). Entities used: `sensor.<P>_cleaning_history`, `_cleaning_count`, `_total_cleaned_area`, `_total_cleaning_time`, and `camera.<P>_map` for the room names.
 
 ## Demo
 

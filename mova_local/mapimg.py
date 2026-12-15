@@ -443,8 +443,8 @@ def _simplify(points, tol):
     return [points[k] for k in sorted(keep)]
 
 
-def path_attribute(saved, text):
-    """The `path` attribute: lines of robot millimetres, flat [x0, y0, x1, y1, ...] each, thinned to PATH_POINTS."""
+def path_attribute(saved, text, limit=PATH_POINTS):
+    """The `path` attribute: lines of robot millimetres, flat [x0, y0, x1, y1, ...] each, thinned to limit points."""
     lines = parse_path(text)
     if not lines:
         return []
@@ -453,7 +453,7 @@ def path_attribute(saved, text):
     tol = saved.grid / 2
     while True:
         out = [p for p in (_simplify(ln, tol) for ln in lines) if len(p) > 1]
-        if sum(map(len, out)) <= PATH_POINTS or tol > 100 * saved.grid:
+        if sum(map(len, out)) <= limit or tol > 100 * saved.grid:
             return [[c for pt in ln for c in pt] for ln in out]
         tol *= 2
 

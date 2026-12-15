@@ -2,9 +2,17 @@
 
 Earlier versions, from 0.1.6 (public on 5 December 2026), are in the git history.
 
-## Unreleased
+## 0.3.25
 
-New station card, `custom:mova-station-card`, in the same file as the cleaning card ([docs/DASHBOARD.md](docs/DASHBOARD.md)): what the station is doing (washing, drying with progress, emptying, draining), the clean and dirty water tanks, dust bag and detergent, and buttons for self clean, drying and emptying the bin. A test checks it names only sensors, states and buttons the add-on publishes. The add-on itself is unchanged.
+The add-on keeps the track of every clean. When the robot reports a clean, the path collected so far is stored with it (the newest 20) and published as `path` and `map_id` in that clean's record of `sensor.<P>_cleaning_history`. The history card draws it on the map when you tap a clean. The settings the clean ran with (mode, suction, mop wetness and temperature, route, or the CleanGenius level) are kept too, as `settings`. Cleans from before this version have neither.
+
+New station card, `custom:mova-station-card`, in the same file as the cleaning card ([docs/DASHBOARD.md](docs/DASHBOARD.md)): what the station is doing (washing, drying with progress, emptying, draining), the clean and dirty water tanks, dust bag and detergent, and buttons for self clean, drying and emptying the bin. A test checks it names only sensors, states and buttons the add-on publishes.
+
+New history card, `custom:mova-history-card`, also in the same file: the newest 20 cleans by day with area, duration, result and skipped rooms, a bar chart of the last 7 days, and the robot's totals.
+
+The cleaning card shows the track only while a job runs, so its button to hide the track is gone; past tracks are in the history card.
+
+The cards no longer show the robot's name and area at the top. Set `title` on the cleaning card to show a name there; tapping the status opens the vacuum's dialog, as the name did.
 
 ## 0.3.24
 

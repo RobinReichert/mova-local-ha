@@ -10,6 +10,11 @@
  *
  *   type: custom:mova-station-card
  *   entity: vacuum.mova_v50_ultra      # required, the same vacuum
+ *
+ * And a history card (the last cleans and the totals):
+ *
+ *   type: custom:mova-history-card
+ *   entity: vacuum.mova_v50_ultra      # required, the same vacuum
  */
 (() => {
   const VERSION = "0.1.0";
@@ -24,7 +29,11 @@
     check: '<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
     close: '<path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     battery: '<rect x="8" y="4" width="8" height="17" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="10" y="2.5" width="4" height="2" rx=".5" fill="currentColor"/>',
-    track: '<path d="M6 19c0-3 3-4 6-4s6-1 6-4-3-4-6-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="0.1 3.6"/><circle cx="6" cy="19" r="2" fill="currentColor"/><circle cx="12" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="2"/>',
+    chevron: '<path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    robot: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="13.5" r="2.3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.6 8.2h12.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+    sparkle: '<path d="M10.5 5c.8 4.2 2.3 5.7 6.5 6.5-4.2.8-5.7 2.3-6.5 6.5-.8-4.2-2.3-5.7-6.5-6.5 4.2-.8 5.7-2.3 6.5-6.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M18 4v4M16 6h4M18.5 16.5v3M17 18h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
+    area: '<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    clock: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.5V12l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
     water: '<path d="M12 3.5c3 4 5.5 6.9 5.5 10a5.5 5.5 0 0 1-11 0c0-3.1 2.5-6 5.5-10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
     dirty: '<path d="M12 3.5c3 4 5.5 6.9 5.5 10a5.5 5.5 0 0 1-11 0c0-3.1 2.5-6 5.5-10z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.2 14.5c1.2-.8 2.4.8 3.8 0s2.6-.8 3.8 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
     bag: '<path d="M7 7h10l1.5 13h-13z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.5 7V5.5a2.5 2.5 0 0 1 5 0V7" fill="none" stroke="currentColor" stroke-width="1.8"/>',
@@ -63,8 +72,16 @@
     "cleaning_route.deep": '<path d="M6 18V6m4 12V6m4 12V6m4 12V6M6 8h12M6 12h12M6 16h12" ' + L + '/>',
     "part.vacuum": fan(6.5, 4),
     "part.mop": drop(12, 13, 1.3),
+    // the history card's
+    "cleaning_mode.sweeping": fan(7.5, 4),
+    "cleaning_mode.mopping": drop(12, 13, 1.5),
+    "cleaning_mode.sweeping_and_mopping": `<g transform="translate(-2.5 -2.5) scale(.9)">${fan(6.5, 4)}</g>` + drop(18, 17.5, 0.75),
+    "cleaning_mode.mopping_after_sweeping": `<g transform="translate(-2.5 -2.5) scale(.9)">${fan(6.5, 4)}</g>` + drop(18, 17.5, 0.75),
+    "mop_pad_humidity.slightly_dry": drop(12, 13, 1),
+    "mop_pad_humidity.moist": drop(8, 14, 0.9) + drop(17, 11, 0.7),
+    "mop_pad_humidity.wet": drop(7, 11, 0.8) + drop(16.5, 10, 0.8) + drop(12, 18.5, 0.8),
   };
-  const optIcon = (key, opt) => `<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">${OPT_ICONS[`${key}.${opt}`] || ""}</svg>`;
+  const optIcon = (key, opt, size = 30) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${OPT_ICONS[`${key}.${opt}`] || ""}</svg>`;
   const icon = (name, size = 24) =>
     `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${ICONS[name] || ""}</svg>`;
 
@@ -163,6 +180,22 @@
       <rect x="72" y="156" width="56" height="18" rx="5" class="robot-dock"/>
     </svg>`;
 
+  // A track (lines of robot mm, flat [x0, y0, x1, y1, ...]) as SVG polylines; f: robot mm -> image px.
+  function trackLines(path, f) {
+    let out = "";
+    for (const ln of Array.isArray(path) ? path : []) {
+      if (!Array.isArray(ln) || ln.length < 4) continue;
+      const pts = [];
+      for (let i = 0; i + 1 < ln.length; i += 2) pts.push(f(ln[i], ln[i + 1]).map((v) => v.toFixed(1)).join(","));
+      out += `<polyline points="${pts.join(" ")}"/>`;
+    }
+    return out;
+  }
+
+  // Address of the map image; it changes with the map, so the browser loads a new one.
+  const mapSrc = (map) => `${map.attributes.entity_picture}${map.attributes.entity_picture.includes("?") ? "&" : "?"}v=${
+    encodeURIComponent(map.attributes.updated_at || "")}`;
+
   class MovaVacuumCard extends HTMLElement {
     static getStubConfig(hass) {
       const vac = Object.keys(hass.states).find((id) => id.startsWith("vacuum.")
@@ -179,7 +212,6 @@
       this._sig = null;
       this._rooms = this._rooms || [];
       this._repeats = this._repeats || 1;
-      try { this._track = localStorage.getItem("mova-vacuum-card-track") !== "off"; } catch (_) { this._track = true; }
       if (!this.shadowRoot) {
         this.attachShadow({ mode: "open" });
         this.shadowRoot.addEventListener("click", (e) => this._onClick(e));
@@ -397,15 +429,11 @@
       const attrs = this._st(this._id("camera", "map"))?.attributes || {};
       svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
       svg.setAttribute("preserveAspectRatio", "none");
-      let out = "";
-      if (this._track && Array.isArray(attrs.path)) {
-        for (const ln of attrs.path) {
-          if (!Array.isArray(ln) || ln.length < 4) continue;
-          const pts = [];
-          for (let i = 0; i + 1 < ln.length; i += 2) pts.push(f(ln[i], ln[i + 1]).map((v) => v.toFixed(1)).join(","));
-          out += `<polyline points="${pts.join(" ")}"/>`;
-        }
-      }
+      // The track shows until the job is done; the history card has those of past cleans. The add-on lists rooms only
+      // while a task is open, also when the robot charges or washes in the middle of it.
+      const job = ["cleaning", "paused", "returning"].includes(vac.state)
+        || Array.isArray(attrs.completed_segments) || Array.isArray(attrs.pending_segments);
+      let out = job ? trackLines(attrs.path, f) : "";
       const pos = attrs.vacuum_position;
       if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y) && vac.state !== "docked") {
         const [x, y] = f(pos.x, pos.y);
@@ -464,11 +492,6 @@
           break;
         }
         case "rooms-clear": this._rooms = []; this._render(); break;
-        case "track":
-          this._track = !this._track;
-          try { localStorage.setItem("mova-vacuum-card-track", this._track ? "on" : "off"); } catch (_) { /* private mode */ }
-          this._render();
-          break;
         case "repeats": this._repeats = Math.min(3, Math.max(1, this._repeats + Number(el.dataset.step))); this._render(); break;
         case "pause": this._call("vacuum", "pause", { entity_id }); break;
         case "open": this._modal = el.dataset.modal; this._render(); break;
@@ -527,11 +550,6 @@
     }
 
     _header(vac) {
-      const hass = this._hass;
-      const name = this._config.title || vac.attributes.friendly_name || this._prefix;
-      const entry = hass.entities?.[this._config.entity];
-      const deviceArea = entry?.device_id && hass.devices?.[entry.device_id]?.area_id;
-      const area = hass.areas?.[entry?.area_id || deviceArea]?.name || "";
       const battery = this._st(this._id("sensor", "battery_level"));
       const detail = this._st(this._id("sensor", "state"));
       const err = this._st(this._id("sensor", "error"));
@@ -542,14 +560,9 @@
         ? (err.attributes.description || pretty(err.state)) : "";
       const pct = usable(battery) ? Number(battery.state) : null;
       return `
-        <div class="head">
-          <button class="title" data-action="more-info">
-            ${area ? `<span class="area">${esc(area)}</span>` : ""}
-            <span class="name">${esc(name)}</span>
-          </button>
-        </div>
+        ${this._config.title ? `<div class="head"><div class="title"><span class="name">${esc(this._config.title)}</span></div></div>` : ""}
         <div class="status">
-          <div class="big">${esc(status)}</div>
+          <button class="big" data-action="more-info">${esc(status)}</button>
           <div class="sub">
             <span class="when">${esc([detailText, ago(vac.last_changed)].filter(Boolean).join(" · "))}</span>
             ${pct === null ? "" : `<span class="battery" title="Battery">${pct}% ${this._battery(pct)}</span>`}
@@ -576,15 +589,9 @@
       if (busy && usable(room)) badges.push(esc(room.state));
       const badge = badges.length ? `<div class="badge">${badges.join(" · ")}</div>` : "";
       if (this._config.show_map && usable(map) && map.attributes.entity_picture) {
-        const sep = map.attributes.entity_picture.includes("?") ? "&" : "?";
-        const src = `${map.attributes.entity_picture}${sep}v=${encodeURIComponent(map.attributes.updated_at || "")}`;
+        const src = mapSrc(map);
         const smooth = this._smooth?.src === src && this._smooth.url; // already smoothed: no flash of the square map
-        const path = Array.isArray(map.attributes.path) && map.attributes.path.length;
-        const running = ["cleaning", "paused", "returning"].includes(vac.state);
-        const trackBtn = path ? `<button class="trackbtn ${this._track ? "on" : ""}" data-action="track" aria-pressed="${this._track}"
-            title="${this._track ? "Hide" : "Show"} the track of the ${running ? "current" : "last"} clean">${icon("track", 20)}</button>` : "";
-        const tools = trackBtn ? `<div class="maptools">${trackBtn}</div>` : "";
-        return `<div class="hero map">${tools}<div class="map-wrap" data-action="map">
+        return `<div class="hero map"><div class="map-wrap" data-action="map">
             <img id="mapimg" src="${esc(smooth || src)}" ${smooth ? `data-orig="${esc(src)}"` : ""} alt="Floor plan"><div class="hl"></div><div class="pick"></div><svg class="trail" aria-hidden="true"></svg><div class="labels"></div></div>${badge}</div>`;
       }
       return `<div class="hero">${ROBOT_SVG}${badge}</div>`;
@@ -774,11 +781,12 @@
     .warn { color: var(--mvc-error); }
     button { font: inherit; color: inherit; }
     .head { display: flex; align-items: center; }
-    .title { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 2px; }
-    .area { font-size: 14px; color: var(--mvc-muted); }
     .name { font-size: 20px; font-weight: 500; }
     .status { text-align: center; margin-top: 18px; position: relative; }
-    .big { font-size: 44px; line-height: 1.1; font-weight: 400; letter-spacing: -.5px; }
+    .status:first-child { margin-top: 0; }
+    button.big { all: unset; cursor: pointer; border-radius: 8px; }
+    button.big:focus-visible { outline: 2px solid var(--mvc-accent); }
+    .big, button.big { font-size: 44px; line-height: 1.1; font-weight: 400; letter-spacing: -.5px; }
     .sub { display: flex; justify-content: center; align-items: center; margin-top: 8px; min-height: 24px; position: relative; }
     .when { font-weight: 500; font-size: 16px; }
     .battery { position: absolute; right: 0; display: inline-flex; align-items: center; gap: 2px; color: var(--mvc-muted); font-size: 15px; }
@@ -812,11 +820,6 @@
     svg.trail .bot { fill: var(--primary-color, #03a9f4); stroke: var(--card-background-color, #fff); stroke-width: 2.5;
                        vector-effect: non-scaling-stroke; }
     .hero.map { flex-direction: column; align-items: center; }
-    .maptools { align-self: stretch; display: flex; justify-content: flex-end; margin: -6px 0 6px; }
-    .trackbtn { width: 36px; height: 36px; border-radius: 50%; border: 0; display: grid;
-                place-items: center; cursor: pointer; color: var(--mvc-fg); opacity: .55; line-height: 0;
-                background: color-mix(in srgb, var(--card-background-color, #fff) 85%, transparent); }
-    .trackbtn.on { opacity: 1; color: var(--primary-color, #03a9f4); }
     .badge { position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px;
              background: var(--card-background-color, #fff); box-shadow: 0 1px 4px rgba(0,0,0,.15); font-size: 14px; font-weight: 500; white-space: nowrap; }
     .actions, .sheet-buttons { display: flex; gap: 12px; margin-top: 20px; }
@@ -1067,8 +1070,7 @@
       }).join("");
       const name = this._config.title || "Station";
       this.shadowRoot.innerHTML = `<style>${STYLE}${STATION_STYLE}</style><ha-card>
-        <div class="head"><div class="title"><span class="area">${esc(vac.attributes.friendly_name || this._prefix)}</span>
-          <span class="name">${esc(name)}</span></div></div>
+        <div class="head"><div class="title"><span class="name">${esc(name)}</span></div></div>
         <div class="status">
           <div class="big">${esc(big)}</div>
           <div class="sub"><span class="when">${esc(detail)}</span></div>
@@ -1115,14 +1117,300 @@
     @media (max-width: 420px) { .actions .big-btn { flex-direction: column; gap: 2px; height: 64px; font-size: 13px; } }
   `;
 
+  // ------------------------------------------------------------------------------------------------- history card
+  const HISTORY_SHORT = 5; // cleans listed before "Show all"
+  const HISTORY_TOTALS = [["cleaning_count", "Cleans", "robot"], ["total_cleaned_area", "Area", "area"], ["total_cleaning_time", "Time", "clock"]];
+
+  const minutes = (n) => (n < 60 ? `${n} min` : `${Math.floor(n / 60)} h${n % 60 ? ` ${n % 60} min` : ""}`);
+
+  // The newest cleans and the robot's totals. Config, entity ids and redrawing work as in the station card.
+  class MovaHistoryCard extends MovaStationCard {
+    getCardSize() { return 6; }
+
+    _ids() {
+      return [this._config.entity, this._id("sensor", "cleaning_history"), this._id("camera", "map"),
+        ...HISTORY_TOTALS.map((x) => this._id("sensor", x[0]))];
+    }
+    // The records are attributes, so last_updated counts; of the map its image, calibration and room names do.
+    _signature() {
+      if (!this._hass || !this._config) return null;
+      return JSON.stringify([new Date().toDateString(), this._rooms(), ...this._ids().map((id) => {
+        const s = this._st(id);
+        return !s ? null : id.startsWith("sensor.") ? [s.state, s.last_updated]
+          : [s.state === "unavailable", s.attributes.updated_at, s.attributes.map_id, s.attributes.calibration_points];
+      })]);
+    }
+
+    _rooms() {
+      const rooms = this._st(this._id("camera", "map"))?.attributes?.rooms || {};
+      return Object.fromEntries(Object.entries(rooms).map(([id, r]) => [id, r?.name]));
+    }
+
+    // Records of sensor.<P>_cleaning_history, newest first. Its other attributes (friendly_name, …) are no records.
+    _records() {
+      const st = this._st(this._id("sensor", "cleaning_history"));
+      if (!usable(st)) return [];
+      return Object.values(st.attributes).filter((r) => r && typeof r === "object" && typeof r.timestamp === "number")
+        .map((r) => ({ ...r, min: parseInt(r.cleaning_time, 10) || 0, area: parseInt(r.cleaned_area, 10) || 0 }))
+        .sort((a, b) => b.timestamp - a.timestamp);
+    }
+
+    _day(ts) {
+      const d = new Date(ts * 1000), now = new Date();
+      const midnight = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+      const days = Math.round((midnight(now) - midnight(d)) / 86400000); // rounded: a day can have 23 or 25 hours
+      if (days === 0) return "Today";
+      if (days === 1) return "Yesterday";
+      return d.toLocaleDateString(this._hass.locale?.language, { weekday: "short", day: "numeric", month: "short",
+        ...(d.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+    }
+    _time(ts) {
+      const format = this._hass.locale?.time_format;
+      return new Date(ts * 1000).toLocaleTimeString(this._hass.locale?.language, { hour: "2-digit", minute: "2-digit",
+        ...(format === "24" ? { hourCycle: "h23" } : format === "12" ? { hour12: true } : {}) });
+    }
+
+    _onClick(e) {
+      const el = e.target.closest("[data-action]");
+      if (el?.dataset.action === "record") {
+        this._open = this._open === el.dataset.ts ? null : el.dataset.ts;
+        this._render();
+      } else if (el?.dataset.action === "all") {
+        this._all = !this._all;
+        this._render();
+      } else super._onClick(e);
+    }
+
+    // The map with the track of one clean. The add-on (0.3.25 and later) stores a track with each new clean.
+    _trackMap(r) {
+      const map = this._st(this._id("camera", "map"));
+      if (!Array.isArray(r.path) || !r.path.length) return `<div class="rec-none">No track was saved for this clean</div>`;
+      if (!usable(map) || !map.attributes.entity_picture) return `<div class="rec-none">The map is not available</div>`;
+      if (r.map_id !== map.attributes.map_id) return `<div class="rec-none">This clean was on another map</div>`;
+      const src = mapSrc(map), smooth = this._smooth?.src === src && this._smooth.url;
+      return `<div class="hero map rec-map"><div class="map-wrap"><img id="recmap" src="${esc(smooth || src)}"
+        ${smooth ? `data-orig="${esc(src)}"` : ""} alt="Track of this clean"><svg class="trail" aria-hidden="true"></svg>
+        <div class="labels"></div></div></div>`;
+    }
+
+    _drawRecord(r) {
+      const img = this.shadowRoot.getElementById("recmap"), f = this._affine();
+      if (!img || !f) return;
+      const again = () => { if (img.isConnected) this._drawRecord(r); };
+      if (!img.complete || !img.naturalWidth) {
+        img.addEventListener("load", again, { once: true });
+        return;
+      }
+      if (!img.dataset.orig) { // smooth the map first, as the cleaning card does
+        const url = this._smoothed(img, f);
+        img.dataset.orig = img.getAttribute("src");
+        if (url) {
+          img.addEventListener("load", again, { once: true });
+          img.src = url;
+          return;
+        }
+      }
+      const w = img.naturalWidth, h = img.naturalHeight, svg = this.shadowRoot.querySelector("svg.trail");
+      svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+      svg.setAttribute("preserveAspectRatio", "none");
+      svg.innerHTML = trackLines(r.path, f);
+      this.shadowRoot.querySelector(".labels").innerHTML = this._roomPoints(f).filter((p) => !p.hidden).map((p) =>
+        `<span class="rlabel" style="left:${(p.px / w) * 100}%;top:${(p.py / h) * 100}%">${esc(p.name)}</span>`).join("");
+    }
+
+    _total(key) {
+      const st = this._st(this._id("sensor", key));
+      if (!usable(st)) return "–";
+      const n = Number(st.state), unit = st.attributes.unit_of_measurement;
+      if (!Number.isFinite(n)) return "–";
+      if (key === "cleaning_count") return n.toLocaleString(this._hass.locale?.language);
+      const [value, u] = key === "total_cleaning_time" && unit === "min" ? [n / 60, "h"] : [n, unit || ""];
+      return `${Math.round(value).toLocaleString(this._hass.locale?.language)} ${u}`.trim();
+    }
+
+    // Area per day of the last 7 days, oldest first: [{ day, letter, area, min, n }].
+    _week(records) {
+      const now = new Date(), out = [];
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
+        const of = records.filter((r) => new Date(r.timestamp * 1000).toDateString() === d.toDateString());
+        out.push({ day: this._day(d.getTime() / 1000), letter: d.toLocaleDateString(this._hass.locale?.language, { weekday: "short" }).slice(0, 2),
+          area: of.reduce((sum, r) => sum + r.area, 0), min: of.reduce((sum, r) => sum + r.min, 0), n: of.length });
+      }
+      return out;
+    }
+    _weekHtml(records) {
+      const week = this._week(records), max = Math.max(...week.map((d) => d.area));
+      if (!max) return "";
+      const n = week.reduce((sum, d) => sum + d.n, 0), area = week.reduce((sum, d) => sum + d.area, 0);
+      const all = `${area} m² · ${n} clean${n === 1 ? "" : "s"}`;
+      const text = (d) => (d.n ? `${d.day} · ${d.area} m² · ${minutes(d.min)}` : `${d.day} · no clean`);
+      return `<div class="week"><div class="week-head"><span class="slabel">Last 7 days</span>
+          <span class="week-now" data-all="${esc(all)}" aria-live="polite">${esc(all)}</span></div>
+        <div class="bars">${week.map((d, i) => `<button class="col ${i === 6 ? "today" : ""}" data-action="day" data-text="${esc(text(d))}" aria-label="${esc(text(d))}">
+          <span class="col-plot">${d.area ? `<span class="col-bar" style="height:${Math.max(6, (d.area / max) * 100)}%"></span>` : ""}</span>
+          <span class="col-day">${esc(d.letter)}</span></button>`).join("")}</div></div>`;
+    }
+    // The bar under the mouse, or the focused or tapped one, names its day above the chart.
+    _point(e) {
+      const now = this.shadowRoot.querySelector(".week-now");
+      if (now) now.textContent = e.target.closest?.(".col")?.dataset.text || now.dataset.all;
+    }
+    setConfig(config) {
+      const first = !this.shadowRoot;
+      super.setConfig(config);
+      if (first) for (const on of ["mouseover", "focusin", "click"]) this.shadowRoot.addEventListener(on, (e) => this._point(e));
+      if (first) this.addEventListener("mouseleave", (e) => this._point(e));
+    }
+
+    // Icon of a clean: what it did, when known.
+    _modeIcon(r, size) {
+      if (r.settings?.cleangenius || (!r.settings && r.cleanup_method === "Cleangenius")) return icon("sparkle", size);
+      const mode = r.settings?.cleaning_mode;
+      return OPT_ICONS[`cleaning_mode.${mode}`] ? optIcon("cleaning_mode", mode, size) : icon("robot", size);
+    }
+
+    // The settings a clean ran with (add-on 0.3.25 and later), as [label, text, icon] in the words of the cleaning card.
+    _settings(r) {
+      const set = r.settings && typeof r.settings === "object" ? r.settings : {};
+      const rows = Object.entries(SELECTS).filter(([k]) => set[k]).map(([k, s]) => [k === "mop_temperature" ? "Temperature" : s.label, s.options[set[k]] || pretty(set[k]),
+        k === "cleangenius" ? icon("sparkle", 22) : optIcon(k, set[k], 22)]);
+      return set.custom_rooms ? [...rows, ["Intensity", "Set per room", icon("tune", 22)]] : rows;
+    }
+    // One short line for the list: "Vacuum & mop · Turbo", or "CleanGenius · Deep".
+    _summary(set) {
+      const text = (k) => (set[k] ? SELECTS[k].options[set[k]] || pretty(set[k]) : "");
+      if (set.cleangenius) return `CleanGenius · ${text("cleangenius")}`;
+      return [text("cleaning_mode"), set.custom_rooms ? "per room" : text("suction_level") || text("mop_pad_humidity")].filter(Boolean).join(" · ");
+    }
+
+    _record(r, rooms) {
+      const ts = String(r.timestamp), open = this._open === ts;
+      const blocked = Object.entries(r.blocked_rooms || {});
+      const note = r.completed === false ? "Not finished"
+        : blocked.length ? `${blocked.length} room${blocked.length === 1 ? "" : "s"} skipped` : "";
+      const how = this._settings(r);
+      const method = r.cleanup_method === "Cleangenius" ? "CleanGenius" : r.cleanup_method === "Other" ? "" : r.cleanup_method;
+      const facts = [
+        ["Result", r.completed === undefined ? "" : r.completed ? "Finished" : "Not finished", icon(r.completed ? "check" : "alert", 22), r.completed === false],
+        ...(how.length ? how : [["Method", method, this._modeIcon(r, 22)]]),
+        ...blocked.map(([id, why]) => [rooms[id] || `Room ${id}`, why, icon("alert", 22), true]),
+      ].filter((f) => f[1]);
+      const state = note ? "alert" : r.completed ? "check" : "";
+      return `<li class="rec ${note ? "bad" : ""}">
+        <button class="rec-row" data-action="record" data-ts="${esc(ts)}" aria-expanded="${open}">
+          <span class="rec-icon">${this._modeIcon(r, 26)}${state ? `<span class="rec-state">${icon(state, 12)}</span>` : ""}</span>
+          <span class="rec-main"><span class="rec-time">${esc(this._time(r.timestamp))}</span>
+            ${how.length ? `<span class="rec-how">${esc(this._summary(r.settings))}</span>` : ""}
+            ${note ? `<span class="rec-note">${esc(note)}</span>` : ""}</span>
+          <span class="rec-num">${esc(`${r.area} m²`)}<span>${esc(minutes(r.min))}</span></span>
+          <span class="rec-chev">${icon("chevron", 20)}</span>
+        </button>
+        ${open ? `${this._trackMap(r)}<div class="facts">${facts.map(([k, v, ic, bad]) => `<div class="fact ${bad ? "bad" : ""}">
+          <span class="fact-icon">${ic}</span><span class="slabel">${esc(k)}</span><span class="fact-text">${esc(v)}</span></div>`).join("")}</div>` : ""}
+      </li>`;
+    }
+
+    _render() {
+      if (!this.shadowRoot || !this._config) return;
+      const style = `<style>${STYLE}${STATION_STYLE}${HISTORY_STYLE}</style>`;
+      const vac = this._hass && this._st(this._config.entity);
+      if (!vac) {
+        this.shadowRoot.innerHTML = `${style}<ha-card>${this._hass
+          ? `<div class="pad warn">Entity not found: ${esc(this._config.entity)}</div>` : `<div class="pad">Loading…</div>`}</ha-card>`;
+        return;
+      }
+      const sensor = this._st(this._id("sensor", "cleaning_history"));
+      const records = this._records(), rooms = this._rooms(), last = records[0];
+      const shown = this._all ? records : records.slice(0, HISTORY_SHORT);
+      const days = [];
+      for (const r of shown) {
+        const day = this._day(r.timestamp);
+        if (days[days.length - 1]?.[0] !== day) days.push([day, []]);
+        days[days.length - 1][1].push(r);
+      }
+      const big = last ? this._day(last.timestamp) : vac.state === "unavailable" ? "Offline" : "No cleans yet";
+      const sub = last ? `Last clean · ${last.area} m² in ${minutes(last.min)}`
+        : sensor ? "Cleans appear here once the robot reports one" : "The add-on's cleaning history sensor is missing";
+      this.shadowRoot.innerHTML = `${style}<ha-card>
+        <div class="head"><div class="title"><span class="name">${esc(this._config.title || "History")}</span></div></div>
+        <div class="status"><div class="big">${esc(big)}</div><div class="sub"><span class="when">${esc(sub)}</span></div></div>
+        ${this._weekHtml(records)}
+        <div class="totals">${HISTORY_TOTALS.map(([key, label, ic]) => `<button class="total" data-action="more-info"
+          data-entity="${esc(this._id("sensor", key))}"><span class="total-icon">${icon(ic, 22)}</span><span class="slabel">Total ${esc(label.toLowerCase())}</span>
+          <span class="total-num">${esc(this._total(key))}</span></button>`).join("")}</div>
+        ${days.map(([day, list]) => `<div class="day">${esc(day)}</div>
+          <ul class="recs">${list.map((r) => this._record(r, rooms)).join("")}</ul>`).join("")}
+        ${records.length > HISTORY_SHORT ? `<button class="link more" data-action="all">${
+          this._all ? "Show fewer" : `Show all ${records.length}`}</button>` : ""}
+      </ha-card>`;
+      const open = shown.find((r) => String(r.timestamp) === this._open);
+      if (open) this._drawRecord(open);
+    }
+  }
+  // Map drawing shared with the cleaning card; these read only the camera's attributes.
+  for (const k of ["_affine", "_smoothed", "_roomPoints"]) MovaHistoryCard.prototype[k] = MovaVacuumCard.prototype[k];
+
+  const HISTORY_STYLE = `
+    .totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
+    .total { all: unset; box-sizing: border-box; cursor: pointer; padding: 12px 14px; border-radius: 16px; background: var(--mvc-btn-bg);
+             display: flex; flex-direction: column; gap: 2px; }
+    .total-num { font-size: 18px; font-weight: 500; white-space: nowrap; }
+    .day { margin: 20px 0 8px; font-size: 14px; color: var(--mvc-muted); }
+    .recs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+    .rec { border-radius: 16px; background: var(--mvc-btn-bg); }
+    .rec-row { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: flex; align-items: center; gap: 12px; padding: 10px 12px 10px 14px; border-radius: 16px; }
+    .rec-icon { position: relative; flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; line-height: 0;
+                color: var(--mvc-accent); background: color-mix(in srgb, var(--mvc-accent) 14%, transparent); }
+    .rec-state { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
+                 color: #fff; background: var(--success-color, #43a047); box-shadow: 0 0 0 2px var(--mvc-btn-bg); }
+    .rec.bad .rec-state { background: var(--mvc-error); }
+    .rec-note { color: var(--mvc-error); }
+    .rec-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .rec-time { font-size: 15px; font-weight: 500; }
+    .rec-note, .rec-how { font-size: 13px; }
+    .rec-how { color: var(--mvc-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .rec-num { text-align: right; font-size: 15px; font-weight: 500; display: flex; flex-direction: column; white-space: nowrap; }
+    .rec-num span { font-size: 13px; font-weight: 400; color: var(--mvc-muted); }
+    .rec-chev { color: var(--mvc-muted); line-height: 0; transition: transform .15s; }
+    .rec-row[aria-expanded="true"] .rec-chev { transform: rotate(180deg); }
+    .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding: 2px 14px 14px; }
+    .fact { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px;
+            background: var(--card-background-color, #fff); }
+    .fact-icon { grid-row: span 2; color: var(--mvc-accent); line-height: 0; }
+    .fact-text { font-size: 14px; font-weight: 500; overflow-wrap: anywhere; }
+    .fact.bad .fact-icon, .fact.bad .fact-text { color: var(--mvc-error); }
+    .total-icon { color: var(--mvc-accent); line-height: 0; margin-bottom: 6px; }
+    .week { margin-top: 20px; padding: 14px 16px 10px; border-radius: 16px; background: var(--mvc-btn-bg); }
+    .week-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+    .week-now { font-size: 14px; font-weight: 500; white-space: nowrap; }
+    .bars { display: flex; margin-top: 10px; }
+    .col { all: unset; box-sizing: border-box; flex: 1; min-width: 0; cursor: pointer; border-radius: 8px; }
+    .col-plot { display: flex; height: 72px; align-items: flex-end; justify-content: center; border-bottom: 1px solid color-mix(in srgb, var(--mvc-muted) 30%, transparent); }
+    .col-bar { width: min(24px, 60%); border-radius: 4px 4px 0 0; background: var(--mvc-accent); transition: opacity .15s; }
+    .bars:hover .col:not(:hover) .col-bar { opacity: .45; }
+    .col-day { display: block; margin-top: 6px; text-align: center; font-size: 12px; color: var(--mvc-muted); }
+    .col.today .col-day { color: var(--mvc-fg); font-weight: 500; }
+    .col:focus-visible { outline: 2px solid var(--mvc-accent); }
+    .total:focus-visible, .rec-row:focus-visible { outline: 2px solid var(--mvc-accent); outline-offset: 2px; }
+    .more { margin-top: 12px; }
+    .rec-map { margin: 4px 14px 12px; }
+    .rec-map .map-wrap { cursor: default; }
+    .rec-none { padding: 0 14px 12px 70px; font-size: 14px; color: var(--mvc-muted); }
+  `;
+
   if (!customElements.get("mova-vacuum-card")) customElements.define("mova-vacuum-card", MovaVacuumCard);
   if (!customElements.get("mova-station-card")) customElements.define("mova-station-card", MovaStationCard);
+  if (!customElements.get("mova-history-card")) customElements.define("mova-history-card", MovaHistoryCard);
   window.customCards = window.customCards || [];
   if (!window.customCards.some((c) => c.type === "mova-vacuum-card")) {
     window.customCards.push({ type: "mova-vacuum-card", name: "MOVA vacuum", description: "Clean rooms, pick mode and intensities (MOVA Local)." });
   }
   if (!window.customCards.some((c) => c.type === "mova-station-card")) {
     window.customCards.push({ type: "mova-station-card", name: "MOVA station", description: "Water tanks, dust bag, detergent and the station's actions (MOVA Local)." });
+  }
+  if (!window.customCards.some((c) => c.type === "mova-history-card")) {
+    window.customCards.push({ type: "mova-history-card", name: "MOVA history", description: "The last cleans and the robot's totals (MOVA Local)." });
   }
   console.info(`%c MOVA-VACUUM-CARD %c ${VERSION} `, "background:#222;color:#fff", "");
 })();

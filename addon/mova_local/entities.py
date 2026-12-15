@@ -486,6 +486,23 @@ def select(c, suffix):
     return key, value
 
 
+def clean_settings(c):
+    """The settings a clean runs with, as select suffix -> option; only those that apply. CleanGenius picks the others
+    itself; with customized room cleaning ("custom_rooms") each room has its own."""
+    if genius(c):
+        suffixes = ("cleangenius",)
+    elif custom(c):
+        suffixes = ("cleaning_mode",)
+    else:
+        m = mode(c)
+        suffixes = ("cleaning_mode", *(() if m == "mopping" else ("suction_level",)),
+                    *(() if m == "sweeping" else ("mop_pad_humidity", "mop_temperature")), "cleaning_route")
+    out = {suffix: option for suffix in suffixes if (option := select(c, suffix)[0]) is not None}
+    if custom(c):
+        out["custom_rooms"] = True
+    return out
+
+
 def select_available(c, suffix):
     """§5.4 extra availability (all must hold)."""
     smart = auto_switch(c, SMART_HOST)

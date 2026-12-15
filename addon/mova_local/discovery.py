@@ -13,6 +13,7 @@ import dataclasses
 import json
 import logging
 import re
+import time
 from datetime import datetime, timezone
 
 from . import entities as ent
@@ -55,6 +56,8 @@ AREA_RESULT = PROPERTIES["add_cleaning_area_result"]  # 27.11
 STORED = "discovery_topics.json"  # ENTITIES E11: config topics published in the last session
 INTERLOCK_TIMEOUT = 10.0  # inferred
 RECHECK = 300.0  # seconds between id checks while the `all` set is blocked or the check failed
+TRACKS_FILE = "tracks.json"  # RULES §2: {"<start epoch s>": {"map_id", "path", "settings"}} of the newest cleans
+TRACK_POINTS = 400  # per stored clean; 20 of them go out with cleaning_history
 HISTORY_READ = 64  # inferred: newest stored 4.1 events read for cleaning_history (it shows 20)
 MAP_SILENCE = 60.0  # ENTITIES §6.4: ask for a map again after this long without a live frame while cleaning
 NO_SEGMENTS = {"completed_segments": None, "current_segment": None}
@@ -114,6 +117,9 @@ class Discovery:
         self.forward = forward  # saved map (upload /9) and newest live frame (ENTITIES §6)
         self._map = (None, None)  # (saved-map Frame, SavedMap or None built from it)
         self._task_seen = None  # task_open at the last state publish; None until the first one
+        self._path_since = None  # when the collected path last started again; None: not since the add-on's start
+        self._settings = {}  # ent.clean_settings as last seen while a task was open: those of the current or last clean
+        self._tracks = None  # TRACKS_FILE as read; None = not read yet
         self._cleaning, self._quiet_since, self._seen = False, 0.0, None  # §6.4 map request timing
         self._packs = []  # voice catalogue as of the last configs(): the select's options
         self._resend = False  # republish the select state after an install (EXTRAS §5.2 step 6)
@@ -140,6 +146,48 @@ class Discovery:
     def _on_event(self, siid, eiid, arguments):
         if (siid, eiid) == (4, 1):
             self._history = None  # a cleaning record: cleaning_history reads the store again
+            with self._part("track"):
+                self._save_clean(arguments)
+
+    def tracks(self):
+        """What is stored per clean, {"<start>": {"map_id", "path", "settings"}}, each key optional; {} when there are none or the file is damaged."""
+        if self._tracks is None:
+            self._tracks = {}
+            file = self.store.root / TRACKS_FILE if self.store is not None else None
+            if file is not None and file.exists():
+                try:
+                    found = json.loads(file.read_bytes())
+                except ValueError:
+                    log.warning("stored tracks are damaged, starting again")
+                else:
+                    if isinstance(found, dict):
+                        self._tracks = {k: v for k, v in found.items() if k.isdigit() and isinstance(v, dict)}
+        return self._tracks
+
+    def _save_clean(self, arguments):
+        """The record of a clean has come: keep its path and settings under its start time, once (records are resent)."""
+        args = {a.get("piid"): a.get("value") for a in arguments or () if isinstance(a, dict)}
+        start, minutes = args.get(8), args.get(2)
+        if type(start) is not int or start <= 0 or str(start) in self.tracks() or self.forward is None:
+            return
+        # A late record of a clean that ended before this path began must not get another clean's. 10 min of
+        # slack: cleaning time leaves out washing the mop, and the clocks may differ.
+        ended = start + 60 * (minutes if type(minutes) is int else 0)
+        if self._path_since is not None and ended + 600 < self._path_since:
+            return
+        saved = self.saved()
+        path = mapimg.path_attribute(saved, self.forward.path, TRACK_POINTS) if saved is not None else []
+        clean = {"map_id": saved.map_id, "path": path} if path else {}
+        if self._settings:
+            clean["settings"] = self._settings
+        if not clean:
+            return
+        tracks = {**self.tracks(), str(start): clean}
+        self._tracks = {k: tracks[k] for k in sorted(tracks, key=int, reverse=True)[:ent.HISTORY_MAX]}
+        try:
+            self.store.write_atomic(TRACKS_FILE, _json(self._tracks))
+        except OSError as e:
+            log.warning("track not saved: %s", type(e).__name__)
 
     async def stop(self):
         await self.commands.stop()
@@ -399,6 +447,11 @@ class Discovery:
         # shows only the current or the last clean. Not on the first look after a restart: that may be mid-task.
         if self._task_seen is False and task and self.forward is not None:
             self.forward.clear_path()
+            self._path_since = time.time()
+        if task:
+            if self._task_seen is False:
+                self._settings = {}
+            self._settings = ent.clean_settings(c) or self._settings
         self._task_seen = bool(task)
         room, segments = None, NO_SEGMENTS
         out[f"{base}/avail/map"] = b"offline"
@@ -415,6 +468,8 @@ class Discovery:
 
     def _sensor_states(self, base, c, room, out):
         for suffix, (state, attributes, available) in ent.sensors(c, self._history, room).items():
+            if suffix == "cleaning_history":  # each record with its track and settings, when known
+                attributes = {k: {**r, **self.tracks().get(str(int(r["timestamp"])), {})} for k, r in attributes.items()}
             if state is not None:
                 out[f"{base}/sensor/{suffix}/state"] = state.encode()
                 if ent.SENSORS[suffix][4]:

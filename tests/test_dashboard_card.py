@@ -65,3 +65,16 @@ def test_station_card_names_published_sensors_buttons_and_states():
     for suffix in ("self_wash_base_status", "auto_empty_status", "station_drainage_status", "drying_progress",
                    "drying_left", "low_water_warning"):
         assert suffix in ent.SENSORS and f'"{suffix}"' in CARD, suffix
+
+
+def test_history_card_reads_published_totals_and_record_fields():
+    totals = re.findall(r'\["(\w+)", "[^"]+", "\w+"\]', _table("HISTORY_TOTALS"))
+    assert totals == ["cleaning_count", "total_cleaned_area", "total_cleaning_time"]
+    assert set(totals) <= set(ent.SENSORS)
+    arguments = [{"piid": 8, "value": 1700000000}, {"piid": 2, "value": 64}, {"piid": 3, "value": 55}, {"piid": 13, "value": 1},
+                 {"piid": 10, "value": '{"cmc": 2, "multime": 2, "area_clean_detail": "[[3, 5]]"}'}]
+    (record,) = ent.cleaning_history([{"arguments": arguments}])[1].values()
+    used = {"timestamp", "cleaning_time", "cleaned_area", "completed", "cleanup_method", "blocked_rooms"}
+    assert used <= set(record) and all(f"r.{field}" in CARD for field in used)
+    assert (record["cleaning_time"], record["cleaned_area"]) == ("64 min", "55 m²")  # the card reads the leading number
+    assert record["cleanup_method"] == "Cleangenius" and '"Cleangenius"' in CARD  # the card corrects its spelling

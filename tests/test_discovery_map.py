@@ -3,6 +3,7 @@ requests (§6.4), the map_layout option and the read-only /debug/mapprobe endpoi
 import asyncio
 import json
 import logging
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -18,6 +19,7 @@ from test_mapimg import A_ID, B_ID, ROWS, make_frame
 from mova_local import commands, discovery, frames, mapimg
 from mova_local.config import ConfigError, load
 from mova_local.discovery import Discovery
+from mova_local.store import Store
 
 IMAGE, ATTRS, AVAIL = f"{BASE}/camera/map/image", f"{BASE}/camera/map/attributes", f"{BASE}/avail/map"
 IN_A = (-875, -375, 45)  # centre of cell (2, 2): room A of the synthetic map
@@ -293,3 +295,73 @@ def test_the_track_starts_again_with_every_new_task(monkeypatch):
         d._map_states(BASE, {}, {})
         seen.append(len(cleared) - n)
     assert seen == [0, 0, 0, 0, 1, 0, 0, 1]  # the first True is a restart mid-task: kept
+
+
+def record(start, minutes=5):
+    return [{"piid": 8, "value": start}, {"piid": 2, "value": minutes}, {"piid": 3, "value": 1}]
+
+
+def test_a_clean_keeps_its_track(tls_files, tmp_path):
+    """The path collected when a cleaning record comes goes out with that record, and survives a restart."""
+    save(tmp_path)
+    start = int(time.time())
+    history = f"{BASE}/sensor/cleaning_history/attributes"
+
+    def tracks(ha):
+        return {int(r["timestamp"]): r.get("path") for r in json.loads(ha.retained.get(history, b"{}")).values()}
+
+    async def go():
+        async with ha_ctx(tls_files, tmp_path, **SHADOW) as (ha, (app, c, aport, bport)):
+            await ha.until(lambda: ATTRS in ha.retained)
+            await push(c, ((4, 7), 1), ((4, 23), 2), ((4, 4), 3))  # a task is open: vacuum only, suction 3
+            await ha.until(lambda: app.discovery._settings.get("suction_level"))
+            await live(c, IN_A, {"tr": "S-900,-400l-600,-400"})
+            await ha.until(lambda: json.loads(ha.retained[ATTRS])["path"])
+            await push(c, ((4, 7), 0))
+            await asyncio.sleep(0.2)
+            await push(c, ((4, 4), 0))  # changed after the clean: not its setting
+            await asyncio.sleep(0.2)
+            await c.publish(ROBOT_STATUS, dumps({"id": 7, "data": {"method": "event_occured", "params": {
+                "siid": 4, "eiid": 1, "arguments": record(start)}}}))
+            await ha.until(lambda: tracks(ha).get(start))
+            assert tracks(ha) == {start: [[-900, -400, -600, -400]]}
+            (rec,) = json.loads(ha.retained[history]).values()
+            assert rec["settings"] == {"cleaning_mode": "sweeping", "suction_level": "turbo"}
+        async with ha_ctx(tls_files, tmp_path, **SHADOW) as (ha, _):
+            await ha.until(lambda: tracks(ha).get(start))
+    run(go())
+
+
+def test_which_track_a_record_gets(monkeypatch, tmp_path):
+    d, _ = _tick_discovery(monkeypatch)
+    d.store = Store(tmp_path)
+    d.saved = lambda: SimpleNamespace(map_id=3, left=-1000, top=-1000, width=40, height=40, grid=50)
+    d.forward.path = "S0,0l500,0"
+    d._save_clean(record(1000))
+    assert d.tracks() == {"1000": {"map_id": 3, "path": [[0, 0, 500, 0]]}}
+    d.forward.path = "S0,0l0,500"
+    d._save_clean(record(1000))  # sent again during the next clean: the first track stays
+    assert d.tracks()["1000"]["path"] == [[0, 0, 500, 0]]
+    d._path_since = 10000.0
+    d._save_clean(record(5000, 60))  # over at 8600, long before this path began
+    assert "5000" not in d.tracks()
+    d._save_clean(record(9990, 60))
+    assert d.tracks()["9990"]["path"] == [[0, 0, 0, 500]]
+    d.forward.path = ""
+    d._save_clean(record(20000))  # no path and no settings: nothing to keep
+    for odd in (None, [], ["x"], [{"piid": 8, "value": "1"}]):
+        d._save_clean(odd)
+    assert set(d.tracks()) == {"1000", "9990"}
+    d._settings = {"cleaning_mode": "mopping"}
+    d._save_clean(record(21000))
+    assert d.tracks()["21000"] == {"settings": {"cleaning_mode": "mopping"}}
+    d.forward.path = "S0,0l0,500"
+    for start in range(30000, 30025):
+        d._save_clean(record(start))
+    assert len(d.tracks()) == 20 and min(map(int, d.tracks())) == 30005  # the newest, as many as records go out
+    stored = d.tracks()
+    d._tracks = None
+    assert d.tracks() == stored
+    (tmp_path / "tracks.json").write_text("{torn")
+    d._tracks = None
+    assert d.tracks() == {}
