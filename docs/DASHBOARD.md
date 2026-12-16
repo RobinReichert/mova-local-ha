@@ -71,6 +71,10 @@ Rooms keep the add-on's colours, toned down to light see-through tints over the 
 
 While a job runs, the card draws the robot's track over the map, and away from the dock a dot shows where the robot is. The track goes away when the job is done; the history card has the tracks of past cleans. The track needs add-on 0.3.21 or later.
 
+## While the robot answers
+
+The robot takes a few seconds to confirm a command. Until then the pressed button spins and the status says what was asked for ("Starting…"); a changed setting shows at once and pulses. Without an answer, a job command ends after 30 seconds with a message and your picked rooms are kept; a setting goes back to what the robot reports after 10 seconds.
+
 ## Station card
 
 The same file has a second card for the station, to place next to the cleaning card. It needs no extra resource:

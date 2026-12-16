@@ -202,7 +202,38 @@
   const mapSrc = (map) => `${map.attributes.entity_picture}${map.attributes.entity_picture.includes("?") ? "&" : "?"}v=${
     encodeURIComponent(map.attributes.updated_at || "")}`;
 
+  // What a card has asked for and the robot has not confirmed yet: key -> {done, value, label, …}. The robot takes a few
+  // seconds; meanwhile the card shows the request. An entry ends when done() says so, or after its time is up.
+  class Waiting {
+    constructor(render) { this._render = render; this._items = new Map(); }
+    get(key) { return this._items.get(key); }
+    add(key, item, ms, late) {
+      this.drop(key);
+      item.timer = setTimeout(() => { this._items.delete(key); late?.(); this._render(); }, ms);
+      this._items.set(key, item);
+      this._render();
+    }
+    drop(key) {
+      clearTimeout(this._items.get(key)?.timer);
+      return this._items.delete(key);
+    }
+    // After new states: end what is confirmed. True when something ended, so the card draws again.
+    settle() {
+      let ended = false;
+      for (const [key, item] of [...this._items]) {
+        if (!item.done()) continue;
+        ended = this.drop(key);
+        item.then?.();
+      }
+      return ended;
+    }
+  }
+  const SPINNER = '<i class="spinner" aria-hidden="true"></i>';
+  const JOB_WAIT = 30000, SELECT_WAIT = 10000, STATION_WAIT = 20000; // ms
+
   class MovaVacuumCard extends HTMLElement {
+    _wait = new Waiting(() => this._render());
+
     static getStubConfig(hass) {
       const vac = Object.keys(hass.states).find((id) => id.startsWith("vacuum.")
         && hass.states[`select.${id.slice(7)}_cleaning_mode`]);
@@ -235,8 +266,8 @@
 
     set hass(hass) {
       this._hass = hass;
-      const sig = this._signature();
-      if (sig !== this._sig) {
+      const sig = this._signature(), ended = this._wait.settle();
+      if (sig !== this._sig || ended) {
         this._sig = sig;
         this._render();
       }
@@ -264,6 +295,28 @@
         this.dispatchEvent(new CustomEvent("hass-notification", {
           bubbles: true, composed: true, detail: { message: `${domain}.${service} failed: ${err?.message || err}` },
         }));
+        return false;
+      });
+    }
+
+    // A job command: the card shows `label` until the vacuum reaches one of `states` (an error or going offline ends it).
+    _job(button, label, states, service, data, then) {
+      const state = () => this._st(this._config.entity)?.state;
+      this._wait.add("job", { button, label, then, done: () => [...states, "error", "unavailable"].includes(state()) }, JOB_WAIT,
+        () => this.dispatchEvent(new CustomEvent("hass-notification", {
+          bubbles: true, composed: true, detail: { message: "The vacuum has not reacted. Try again." },
+        })));
+      this._call("vacuum", service, { entity_id: this._config.entity, ...data }).then((ok) => {
+        if (ok === false && this._wait.drop("job")) this._render();
+      });
+    }
+
+    // A setting: shown as chosen at once, marked until the robot reports it.
+    _select(key, option) {
+      const id = this._id("select", key);
+      this._wait.add(`select.${key}`, { value: option, done: () => this._st(id)?.state === option || !usable(this._st(id)) }, SELECT_WAIT);
+      this._call("select", "select_option", { entity_id: id, option }).then((ok) => {
+        if (ok === false && this._wait.drop(`select.${key}`)) this._render();
       });
     }
 
@@ -461,19 +514,19 @@
     }
 
     _start() {
-      const entity_id = this._config.entity;
       const known = new Set(this._mapRooms().map(([id]) => id));
       const segments = this._rooms.filter((id) => known.has(id));
       if (!segments.length) {
-        this._call("vacuum", "start", { entity_id });
+        this._job("start", "Starting…", ["cleaning"], "start");
         return;
       }
       const params = { segments };
       if (this._repeats > 1) params.repeats = this._repeats;
-      this._call("vacuum", "send_command", { entity_id, command: "clean_segment", params });
-      this._rooms = [];
-      this._repeats = 1;
-      this._render();
+      // The rooms stay picked until the clean runs, so they are still there for another try.
+      this._job("start", "Starting…", ["cleaning"], "send_command", { command: "clean_segment", params }, () => {
+        this._rooms = [];
+        this._repeats = 1;
+      });
     }
 
     _onClick(e) {
@@ -482,7 +535,7 @@
       const entity_id = this._config.entity;
       switch (el.dataset.action) {
         case "start": this._start(); break;
-        case "resume": this._call("vacuum", "start", { entity_id }); break;
+        case "resume": this._job("pause", "Resuming…", ["cleaning"], "start"); break;
         case "room": {
           const id = Number(el.dataset.room);
           this._rooms = this._rooms.includes(id) ? this._rooms.filter((r) => r !== id) : [...this._rooms, id];
@@ -492,23 +545,23 @@
         case "map": {
           const id = this._roomAt(e, el);
           const vac = this._st(this._config.entity);
-          if (id == null || ["cleaning", "paused", "returning", "unavailable"].includes(vac?.state)) break;
+          if (id == null || this._wait.get("job") || ["cleaning", "paused", "returning", "unavailable"].includes(vac?.state)) break;
           this._rooms = this._rooms.includes(id) ? this._rooms.filter((r) => r !== id) : [...this._rooms, id];
           this._render();
           break;
         }
         case "rooms-clear": this._rooms = []; this._render(); break;
         case "repeats": this._repeats = Math.min(3, Math.max(1, this._repeats + Number(el.dataset.step))); this._render(); break;
-        case "pause": this._call("vacuum", "pause", { entity_id }); break;
+        case "pause": this._job("pause", "Pausing…", ["paused", "idle", "docked"], "pause"); break;
         case "open": this._modal = el.dataset.modal; this._render(); break;
         case "close": this._modal = null; this._render(); break;
-        case "stop-here": this._modal = null; this._render(); this._call("vacuum", "stop", { entity_id }); break;
-        case "stop-dock": this._modal = null; this._render(); this._call("vacuum", "return_to_base", { entity_id }); break;
+        case "stop-here": this._modal = null; this._job("stop", "Stopping…", ["idle", "docked"], "stop"); break;
+        case "stop-dock": this._modal = null; this._job("stop", "Sending home…", ["returning", "docked"], "return_to_base"); break;
         case "genius": {
           const want = el.dataset.option;
           const cur = this._option(this._st(this._config.entity), "cleangenius");
           if (want === "off" ? cur !== "off" : cur === "off" || !cur) {
-            this._call("select", "select_option", { entity_id: this._id("select", "cleangenius"), option: want });
+            this._select("cleangenius", want);
           }
           break;
         }
@@ -520,11 +573,11 @@
           if (!v && !mo) break; // one of the two must stay on
           const after = m === "mopping_after_sweeping";
           const option = v && mo ? (after ? "mopping_after_sweeping" : "sweeping_and_mopping") : v ? "sweeping" : "mopping";
-          if (option !== m) this._call("select", "select_option", { entity_id: this._id("select", "cleaning_mode"), option });
+          if (option !== m) this._select("cleaning_mode", option);
           break;
         }
         case "select":
-          this._call("select", "select_option", { entity_id: this._id("select", el.dataset.key), option: el.dataset.option });
+          this._select(el.dataset.key, el.dataset.option);
           break;
         case "more-info":
           this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: entity_id } }));
@@ -556,6 +609,7 @@
     }
 
     _header(vac) {
+      const job = this._wait.get("job");
       const battery = this._st(this._id("sensor", "battery_level"));
       const detail = this._st(this._id("sensor", "state"));
       const err = this._st(this._id("sensor", "error"));
@@ -568,9 +622,9 @@
       return `
         ${this._config.title ? `<div class="head"><div class="title"><span class="name">${esc(this._config.title)}</span></div></div>` : ""}
         <div class="status">
-          <button class="big" data-action="more-info">${esc(status)}</button>
+          <button class="big ${job ? "wait" : ""}" data-action="more-info">${esc(job ? job.label : status)}</button>
           <div class="sub">
-            <span class="when">${esc([detailText, ago(vac.last_changed)].filter(Boolean).join(" · "))}</span>
+            <span class="when">${job ? "Waiting for the vacuum" : esc([detailText, ago(vac.last_changed)].filter(Boolean).join(" · "))}</span>
             ${pct === null ? "" : `<span class="battery" title="Battery">${pct}% ${this._battery(pct)}</span>`}
           </div>
           ${errText ? `<div class="error">${icon("alert", 18)}<span>${esc(errText)}</span></div>` : ""}
@@ -604,14 +658,16 @@
     }
 
     _actions(vac) {
-      const s = vac.state;
+      const s = vac.state, job = this._wait.get("job");
+      const busy = (button) => (job?.button === button ? "busy" : ""); // the pressed one spins, the others wait
+      const face = (button, ic, label) => (busy(button) ? `${SPINNER}<span>${esc(job.label)}</span>` : `${icon(ic)}<span>${esc(label)}</span>`);
       const off = s === "unavailable";
       const running = ["cleaning", "paused"].includes(s);
       if (running) {
         const paused = s === "paused";
         return `${this._progressRooms(vac)}<div class="actions">
-          <button class="big-btn" data-action="${paused ? "resume" : "pause"}">${icon(paused ? "play" : "pause")}<span>${paused ? "Resume" : "Pause"}</span></button>
-          <button class="big-btn" data-action="open" data-modal="stop">${icon("stop")}<span>Stop</span></button>
+          <button class="big-btn ${busy("pause")}" data-action="${paused ? "resume" : "pause"}" ${job ? "disabled" : ""}>${face("pause", paused ? "play" : "pause", paused ? "Resume" : "Pause")}</button>
+          <button class="big-btn ${busy("stop")}" data-action="open" data-modal="stop" ${job ? "disabled" : ""}>${face("stop", "stop", "Stop")}</button>
         </div>`;
       }
       const all = this._mapRooms();
@@ -621,11 +677,11 @@
       const label = n ? `Clean ${n} room${n === 1 ? "" : "s"}` : "Clean everywhere";
       const summary = n
         ? `<div class="selection">${esc(this._rooms.map((id) => names.get(id)).join(", "))}${this._repeats > 1 ? ` · ${this._repeats}×` : ""}
-            <button class="clear" data-action="rooms-clear" aria-label="Clear room selection">${icon("close", 14)}</button></div>`
+            ${job ? "" : `<button class="clear" data-action="rooms-clear" aria-label="Clear room selection">${icon("close", 14)}</button>`}</div>`
         : all.length ? `<div class="selection hint">Tap rooms on the map to clean only those</div>` : "";
       return `${summary}<div class="actions">
-        <button class="big-btn sq" data-action="open" data-modal="settings" ${off ? "disabled" : ""} title="Settings" aria-label="Settings">${icon("tune")}</button>
-        <button class="big-btn primary" data-action="start" ${off ? "disabled" : ""}>${icon("play")}<span>${label}</span></button>
+        <button class="big-btn sq" data-action="open" data-modal="settings" ${off || job ? "disabled" : ""} title="Settings" aria-label="Settings">${icon("tune")}</button>
+        <button class="big-btn primary ${busy("start")}" data-action="start" ${off || job ? "disabled" : ""}>${face("start", "play", label)}</button>
       </div>`;
     }
 
@@ -677,6 +733,8 @@
 
     // Current option of a select; while it is unavailable the vacuum attribute still carries it ("Deep cleaning").
     _option(vac, key) {
+      const asked = this._wait.get(`select.${key}`);
+      if (asked) return asked.value;
       const st = this._st(this._id("select", key));
       if (usable(st)) return st.state;
       const attr = vac.attributes[key];
@@ -687,11 +745,12 @@
       if (vac.state === "unavailable") return "";
       const genius = this._option(vac, "cleangenius");
       const geniusOn = !!genius && genius !== "off";
+      const wait = (key) => (this._wait.get(`select.${key}`) ? "wait" : "");
       const geniusSt = this._st(this._id("select", "cleangenius"));
       const geniusLive = usable(geniusSt);
       const mode = this._option(vac, "cleaning_mode");
       const running = ["cleaning", "paused", "returning"].includes(vac.state);
-      const tabs = `<div class="seg tabs ${geniusLive ? "" : "ro"}">
+      const tabs = `<div class="seg tabs ${geniusLive ? "" : "ro"} ${wait("cleangenius")}">
           <button class="chip ${geniusOn ? "on" : ""}" data-action="genius" data-option="routine_cleaning" ${geniusLive ? "" : "disabled"}>CleanGenius</button>
           <button class="chip ${geniusOn ? "" : "on"}" data-action="genius" data-option="off" ${geniusLive ? "" : "disabled"}>Custom</button>
         </div>
@@ -709,7 +768,7 @@
           `<button class="opt ${opt === cur ? "on" : ""}" data-action="select" data-key="${key}" data-option="${opt}" ${live ? "" : "disabled"}>
              <span class="opt-ic">${optIcon(key, opt)}</span><span class="opt-label">${esc(label)}</span></button>`).join("");
         return `<div class="row"><div class="label">${esc(SELECTS[key].label)}${live ? "" : `<span class="why">${esc(why())}</span>`}</div>
-          <div class="opts ${live ? "" : "ro"}">${items}</div></div>`;
+          <div class="opts ${live ? "" : "ro"} ${wait(key)}">${items}</div></div>`;
       };
       const slider = (key) => {
         const { st, live, cur } = rowState(key);
@@ -718,7 +777,7 @@
         const idx = Math.max(0, opts.findIndex(([o]) => o === cur));
         const pct = (idx / (opts.length - 1)) * 100;
         return `<div class="row"><div class="label">${esc(SELECTS[key].label)}${live ? "" : `<span class="why">${esc(why())}</span>`}</div>
-          <div class="slider ${live ? "" : "ro"}">
+          <div class="slider ${live ? "" : "ro"} ${wait(key)}">
             <div class="track"><div class="fill" style="width:${pct}%"></div><div class="knob" style="left:${pct}%"></div></div>
             <div class="stops">${opts.map(([o, label]) =>
               `<button class="stop ${o === cur ? "on" : ""}" data-action="select" data-key="${key}" data-option="${o}" ${live ? "" : "disabled"}>${esc(label)}</button>`).join("")}</div>
@@ -732,7 +791,7 @@
           <span class="opt-ic">${optIcon("part", name)}</span><span class="opt-label">${label}</span></button>`;
       const modeBlock = (readOnly) => `<div class="row">
           <div class="label">Clean with${readOnly ? `<span class="why">${geniusOn ? "Change in Custom" : esc(why())}</span>` : ""}</div>
-          <div class="opts ${readOnly ? "ro" : ""}">${part("vacuum", "Vacuum", v)}${part("mop", "Mop", mo)}</div>
+          <div class="opts ${readOnly ? "ro" : ""} ${wait("cleaning_mode")}">${part("vacuum", "Vacuum", v)}${part("mop", "Mop", mo)}</div>
           ${v && mo ? `<div class="toggle-row sub-toggle"><span>Mop after vacuuming</span>
             <button class="switch ${mode === "mopping_after_sweeping" ? "on" : ""}" data-action="select" data-key="cleaning_mode"
               data-option="${mode === "mopping_after_sweeping" ? "sweeping_and_mopping" : "mopping_after_sweeping"}" ${readOnly ? "disabled" : ""} aria-label="Mop after vacuuming"><span></span></button></div>` : ""}
@@ -834,6 +893,13 @@
     .big-btn.primary { background: var(--mvc-accent); color: var(--text-primary-color, #fff); }
     .big-btn:hover:not([disabled]) { filter: brightness(.95); }
     .big-btn[disabled] { cursor: default; opacity: .45; }
+    .big-btn.busy[disabled] { opacity: 1; }
+    .spinner { box-sizing: border-box; width: 22px; height: 22px; margin: 1px; flex: none; border-radius: 50%; border: 2.5px solid currentColor;
+               border-right-color: transparent; animation: mvc-spin .8s linear infinite; }
+    @keyframes mvc-spin { to { transform: rotate(360deg); } }
+    @keyframes mvc-pulse { 50% { opacity: .45; } }
+    button.big.wait, .opts.wait .opt.on .opt-ic, .slider.wait .knob, .tabs.wait .chip.on { animation: mvc-pulse 1.2s ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.4s; } .wait, .wait * { animation: none !important; } }
     .big-btn.sq { flex: 0 0 56px; position: relative; }
     .selection { display: flex; justify-content: center; align-items: center; gap: 6px; margin-top: 14px; color: var(--mvc-muted); font-size: 14px; }
     .selection.hint { font-size: 13px; opacity: .8; }
@@ -958,6 +1024,8 @@
   }
 
   class MovaStationCard extends HTMLElement {
+    _wait = new Waiting(() => this._render());
+
     static getStubConfig(hass) { return MovaVacuumCard.getStubConfig(hass); }
 
     setConfig(config) {
@@ -978,8 +1046,8 @@
 
     set hass(hass) {
       this._hass = hass;
-      const sig = this._signature();
-      if (sig !== this._sig) {
+      const sig = this._signature(), ended = this._wait.settle();
+      if (sig !== this._sig || ended) {
         this._sig = sig;
         this._render();
       }
@@ -1004,7 +1072,13 @@
       const el = e.target.closest("[data-action]");
       if (!el || el.disabled) return;
       if (el.dataset.action === "press") {
+        // The button spins until the station reports something else than now.
+        const doing = () => JSON.stringify(["self_wash_base_status", "auto_empty_status", "station_drainage_status"]
+          .map((k) => this._st(this._id("sensor", k))?.state));
+        const before = doing();
+        this._wait.add("press", { entity: el.dataset.entity, done: () => doing() !== before }, STATION_WAIT);
         this._hass.callService("button", "press", { entity_id: el.dataset.entity }).catch((err) => {
+          if (this._wait.drop("press")) this._render();
           this.dispatchEvent(new CustomEvent("hass-notification", {
             bubbles: true, composed: true, detail: { message: `button.press failed: ${err?.message || err}` },
           }));
@@ -1071,8 +1145,9 @@
       const buttons = STATION_BUTTONS.map(([key, label, ic]) => {
         const id = this._id("button", key), st = this._st(id);
         if (!st) return "";
-        return `<button class="big-btn" data-action="press" data-entity="${esc(id)}" ${usable(st) || st.state === "unknown" ? "" : "disabled"}
-            title="${usable(st) || st.state === "unknown" ? "" : "Not possible right now"}">${icon(ic)}<span>${esc(label)}</span></button>`;
+        const press = this._wait.get("press"), spin = press?.entity === id;
+        return `<button class="big-btn ${spin ? "busy" : ""}" data-action="press" data-entity="${esc(id)}" ${!press && (usable(st) || st.state === "unknown") ? "" : "disabled"}
+            title="${usable(st) || st.state === "unknown" ? "" : "Not possible right now"}">${spin ? SPINNER : icon(ic)}<span>${esc(label)}</span></button>`;
       }).join("");
       const name = this._config.title || "Station";
       this.shadowRoot.innerHTML = `<style>${STYLE}${STATION_STYLE}</style><ha-card>

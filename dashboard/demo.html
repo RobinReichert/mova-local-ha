@@ -175,10 +175,14 @@ function push() {
     callService(domain, service, data) {
       lines.unshift(`${new Date().toLocaleTimeString()}  ${domain}.${service} ${JSON.stringify(data)}`);
       log.textContent = lines.slice(0, 40).join("\n");
+      // Like the robot, the demo takes a moment to confirm.
+      const later = (ms, change) => { const from = states; setTimeout(() => { if (states === from) { change(); push(); } }, ms); };
       if (domain === "select" && service === "select_option" && states[data.entity_id]) {
-        states = { ...states, [data.entity_id]: { ...states[data.entity_id], state: data.option } };
-        push();
+        setTimeout(() => { states = { ...states, [data.entity_id]: { ...states[data.entity_id], state: data.option } }; push(); }, 1500);
       }
+      const next = { start: "Cleaning", send_command: "Cleaning", pause: "Paused", stop: "Docked", return_to_base: "Docked" }[service];
+      if (domain === "vacuum" && next) later(4000, () => { states = SCENARIOS[next](base()); });
+      if (domain === "button" && data.entity_id.endsWith("manual_drying")) later(3000, () => { states = SCENARIOS["Station drying"](base()); });
       return Promise.resolve();
     },
   };
