@@ -14,6 +14,8 @@ The cleaning card shows the track only while a job runs, so its button to hide t
 
 The cards no longer show the robot's name and area at the top. Set `title` on the cleaning card to show a name there; tapping the status opens the vacuum's dialog, as the name did.
 
+New overview card, `custom:mova-overview-card`: cleaning above station with the history beside them at the same height, stacked on a phone. On its own, the history card takes the height of its neighbour with `fill: true`.
+
 ## 0.3.24
 
 The track on the map shows only the current clean, or the last one. The add-on cleared the collected path only when a clean was started with the robot's plain start command, so room cleans and starts from Home Assistant added to the old track. Now it starts again whenever a new task begins, however it was started. Right after an add-on restart in the middle of a task, the track is kept.

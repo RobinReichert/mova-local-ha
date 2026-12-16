@@ -27,6 +27,7 @@
   <div class="card"><mova-vacuum-card id="card"></mova-vacuum-card></div>
   <div class="card"><mova-station-card id="station"></mova-station-card></div>
   <div class="card"><mova-history-card id="history"></mova-history-card></div>
+  <div style="width:100%"><mova-overview-card id="overview"></mova-overview-card></div>
   <div id="log">Service calls appear here.</div>
 </div>
 <script>customElements.define("ha-card", class extends HTMLElement {});</script>
@@ -169,7 +170,7 @@ let lines = [];
 
 const station = document.getElementById("station");
 function push() {
-  document.getElementById("history").hass = station.hass = card.hass = {
+  document.getElementById("overview").hass = document.getElementById("history").hass = station.hass = card.hass = {
     states, entities: { [`vacuum.${P}`]: { area_id: "hallway" } }, areas: { hallway: { name: "Hallway" } }, devices: {},
     callService(domain, service, data) {
       lines.unshift(`${new Date().toLocaleTimeString()}  ${domain}.${service} ${JSON.stringify(data)}`);
@@ -201,6 +202,7 @@ theme.onclick = () => { document.body.classList.toggle("dark"); document.body.cl
 bar.append(theme);
 
 card.setConfig({ type: "custom:mova-vacuum-card", entity: `vacuum.${P}` });
+document.getElementById("overview").setConfig({ type: "custom:mova-overview-card", entity: `vacuum.${P}` });
 document.getElementById("history").setConfig({ type: "custom:mova-history-card", entity: `vacuum.${P}` });
 station.setConfig({ type: "custom:mova-station-card", entity: `vacuum.${P}` });
 scenario(new URLSearchParams(location.search).get("s") || "Docked");

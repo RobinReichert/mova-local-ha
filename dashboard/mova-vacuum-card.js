@@ -15,6 +15,12 @@
  *
  *   type: custom:mova-history-card
  *   entity: vacuum.mova_v50_ultra      # required, the same vacuum
+ *   fill: true                         # optional: as tall as its neighbour in a horizontal stack, the list scrolls
+ *
+ * All three in one: cleaning above station, the history beside them at the same height (below them when narrow):
+ *
+ *   type: custom:mova-overview-card
+ *   entity: vacuum.mova_v50_ultra      # required
  */
 (() => {
   const VERSION = "0.1.0";
@@ -1127,6 +1133,10 @@
   class MovaHistoryCard extends MovaStationCard {
     getCardSize() { return 6; }
 
+    // fill: the card takes the height it is given, adds none of its own, and scrolls all its cleans.
+    static get observedAttributes() { return ["fill"]; }
+    attributeChangedCallback() { this._render(); }
+
     _ids() {
       return [this._config.entity, this._id("sensor", "cleaning_history"), this._id("camera", "map"),
         ...HISTORY_TOTALS.map((x) => this._id("sensor", x[0]))];
@@ -1176,6 +1186,8 @@
         this._open = this._open === el.dataset.ts ? null : el.dataset.ts;
         this._render();
       } else if (el?.dataset.action === "all") {
+        // All cleans scroll in the room the short list had, so the card keeps its size.
+        if (!this._all) this._listHeight = Math.max(320, this.shadowRoot.querySelector(".list").offsetHeight);
         this._all = !this._all;
         this._render();
       } else super._onClick(e);
@@ -1258,6 +1270,7 @@
     }
     setConfig(config) {
       const first = !this.shadowRoot;
+      this.toggleAttribute("fill", !!config?.fill);
       super.setConfig(config);
       if (first) for (const on of ["mouseover", "focusin", "click"]) this.shadowRoot.addEventListener(on, (e) => this._point(e));
       if (first) this.addEventListener("mouseleave", (e) => this._point(e));
@@ -1322,7 +1335,8 @@
       }
       const sensor = this._st(this._id("sensor", "cleaning_history"));
       const records = this._records(), rooms = this._rooms(), last = records[0];
-      const shown = this._all ? records : records.slice(0, HISTORY_SHORT);
+      const fill = this.hasAttribute("fill"), scrolled = this.shadowRoot.querySelector(".list")?.scrollTop || 0;
+      const shown = this._all || fill ? records : records.slice(0, HISTORY_SHORT);
       const days = [];
       for (const r of shown) {
         const day = this._day(r.timestamp);
@@ -1339,11 +1353,12 @@
         <div class="totals">${HISTORY_TOTALS.map(([key, label, ic]) => `<button class="total" data-action="more-info"
           data-entity="${esc(this._id("sensor", key))}"><span class="total-icon">${icon(ic, 22)}</span><span class="slabel">Total ${esc(label.toLowerCase())}</span>
           <span class="total-num">${esc(this._total(key))}</span></button>`).join("")}</div>
-        ${days.map(([day, list]) => `<div class="day">${esc(day)}</div>
-          <ul class="recs">${list.map((r) => this._record(r, rooms)).join("")}</ul>`).join("")}
-        ${records.length > HISTORY_SHORT ? `<button class="link more" data-action="all">${
+        <div class="list ${this._all && !fill ? "all" : ""}" ${this._all && !fill ? `style="height:${this._listHeight}px"` : ""}>${days.map(([day, list]) => `<div class="day">${esc(day)}</div>
+          <ul class="recs">${list.map((r) => this._record(r, rooms)).join("")}</ul>`).join("")}</div>
+        ${records.length > HISTORY_SHORT && !fill ? `<button class="link more" data-action="all">${
           this._all ? "Show fewer" : `Show all ${records.length}`}</button>` : ""}
       </ha-card>`;
+      this.shadowRoot.querySelector(".list").scrollTop = scrolled; // a redraw keeps the place in the list
       const open = shown.find((r) => String(r.timestamp) === this._open);
       if (open) this._drawRecord(open);
     }
@@ -1352,6 +1367,13 @@
   for (const k of ["_affine", "_smoothed", "_roomPoints"]) MovaHistoryCard.prototype[k] = MovaVacuumCard.prototype[k];
 
   const HISTORY_STYLE = `
+    :host([fill]) { position: relative; min-height: 560px; }
+    :host([fill]) ha-card { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; padding-bottom: 0; }
+    :host([fill]) ha-card > * { flex: none; }
+    .list { display: flow-root; margin: 12px -10px 0; padding: 0 10px; } /* the same box in every state, so nothing jumps */
+    :host([fill]) .list, .list.all { overflow-y: auto; scrollbar-width: thin; box-sizing: border-box; }
+    :host([fill]) .list { flex: 1; min-height: 0; padding-bottom: 20px; }
+    .list .day:first-child { margin-top: 8px; }
     .totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
     .total { all: unset; box-sizing: border-box; cursor: pointer; padding: 12px 14px; border-radius: 16px; background: var(--mvc-btn-bg);
              display: flex; flex-direction: column; gap: 2px; }
@@ -1399,6 +1421,41 @@
     .rec-none { padding: 0 14px 12px 70px; font-size: 14px; color: var(--mvc-muted); }
   `;
 
+  // ------------------------------------------------------------------------------------------------ overview card
+  const OVERVIEW_WIDE = 700; // px from which the history stands beside the other two
+
+  // The three cards as one: the two left ones set the height, the history fills it.
+  class MovaOverviewCard extends HTMLElement {
+    static getStubConfig(hass) { return MovaVacuumCard.getStubConfig(hass); }
+
+    setConfig(config) {
+      if (!this.shadowRoot) {
+        this.attachShadow({ mode: "open" }).innerHTML = `<style>
+          :host { display: block; }
+          .grid, .left { display: grid; gap: var(--ha-section-grid-row-gap, 8px); grid-template-columns: minmax(0, 1fr); align-content: start; }
+          .grid.wide { grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: stretch; }
+        </style><div class="grid"><div class="left"></div></div>`;
+        const [grid, left] = [".grid", ".left"].map((q) => this.shadowRoot.querySelector(q));
+        this._cards = ["mova-vacuum-card", "mova-station-card", "mova-history-card"].map((tag) => document.createElement(tag));
+        left.append(this._cards[0], this._cards[1]);
+        grid.append(this._cards[2]);
+        new ResizeObserver(([e]) => {
+          const wide = e.contentRect.width >= OVERVIEW_WIDE;
+          grid.classList.toggle("wide", wide);
+          if (this._cards[2].hasAttribute("fill") !== wide) this._cards[2].toggleAttribute("fill", wide);
+        }).observe(this);
+      }
+      const { title, type, ...rest } = config || {};
+      const wide = this._cards[2].hasAttribute("fill");
+      for (const card of this._cards) card.setConfig({ ...rest, fill: wide });
+    }
+
+    set hass(hass) { for (const card of this._cards || []) card.hass = hass; }
+    getCardSize() { return 12; }
+    getGridOptions() { return { columns: "full" }; }
+  }
+
+  if (!customElements.get("mova-overview-card")) customElements.define("mova-overview-card", MovaOverviewCard);
   if (!customElements.get("mova-vacuum-card")) customElements.define("mova-vacuum-card", MovaVacuumCard);
   if (!customElements.get("mova-station-card")) customElements.define("mova-station-card", MovaStationCard);
   if (!customElements.get("mova-history-card")) customElements.define("mova-history-card", MovaHistoryCard);
@@ -1411,6 +1468,9 @@
   }
   if (!window.customCards.some((c) => c.type === "mova-history-card")) {
     window.customCards.push({ type: "mova-history-card", name: "MOVA history", description: "The last cleans and the robot's totals (MOVA Local)." });
+  }
+  if (!window.customCards.some((c) => c.type === "mova-overview-card")) {
+    window.customCards.push({ type: "mova-overview-card", name: "MOVA overview", description: "Cleaning and station with the history beside them (MOVA Local)." });
   }
   console.info(`%c MOVA-VACUUM-CARD %c ${VERSION} `, "background:#222;color:#fff", "");
 })();

@@ -99,11 +99,22 @@ entity: vacuum.mova_v50_ultra
 - **Last clean:** its day, area and duration.
 - **Last 7 days:** a bar per day for the cleaned area; point at or tap a bar for that day's area and time. It is built from the newest 20 cleans, so with more than that in a week the oldest days read too low.
 - **Totals:** number of cleans, area and time over the robot's life, as the robot counts them. Tap one for its graph.
-- **Cleans:** grouped by day, with an icon for what was done, start time, mode and intensity, area and duration. A clean that was not finished, or that skipped rooms, is marked red. Tap a clean for its track on the map, the result, all its settings (mode, suction, mop wetness, mop temperature, route, or the CleanGenius level) and the skipped rooms with the reason. The newest 5 are listed; "Show all" lists the rest.
+- **Cleans:** grouped by day, with an icon for what was done, start time, mode and intensity, area and duration. A clean that was not finished, or that skipped rooms, is marked red. Tap a clean for its track on the map, the result, all its settings (mode, suction, mop wetness, mop temperature, route, or the CleanGenius level) and the skipped rooms with the reason. The newest 5 are listed; "Show all" lists the rest in the same space, and the list scrolls.
 
 The add-on publishes the newest 20 cleans it has received from the robot, so cleans from before the add-on was installed are only in the totals. Tracks and settings need add-on 0.3.25 or later and are kept for cleans that end after that update. They are drawn on the current map; a clean on another map shows no track.
 
-Options: `entity` (required), `prefix` and `title` (default "History"). Entities used: `sensor.<P>_cleaning_history`, `_cleaning_count`, `_total_cleaned_area`, `_total_cleaning_time`, and `camera.<P>_map` for the room names.
+Options: `entity` (required), `prefix`, `title` (default "History") and `fill` (default `false`; `true` makes the card as tall as its neighbour in a horizontal stack, with all cleans in a scrolling list). Entities used: `sensor.<P>_cleaning_history`, `_cleaning_count`, `_total_cleaned_area`, `_total_cleaning_time`, and `camera.<P>_map` for the room names.
+
+## Overview card
+
+The three cards as one, for a wide place on the dashboard:
+
+```yaml
+type: custom:mova-overview-card
+entity: vacuum.mova_v50_ultra
+```
+
+Cleaning stands above station on the left; the history is on the right, exactly as tall as the two together, and its list scrolls. Below 700 px, as on a phone, all three stack. In a sections dashboard give the section a width of two or more columns, since a normal section is narrower than 700 px. Options: `entity` (required), `prefix` and `show_map`.
 
 ## Demo
 
