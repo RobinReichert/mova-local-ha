@@ -24,6 +24,8 @@ During a job the cleaning card highlights the rooms of the job until it is done,
 
 The cleaning card no longer offers a new clean while the robot drives home; on a return in the middle of a job it keeps Pause and Stop.
 
+New swipe card, `custom:mova-swipe-card`: cleaning, station and history in one frame, switched by swiping or with buttons. `cards` sets which ones and in what order.
+
 ## 0.3.24
 
 The track on the map shows only the current clean, or the last one. The add-on cleared the collected path only when a clean was started with the robot's plain start command, so room cleans and starts from Home Assistant added to the old track. Now it starts again whenever a new task begins, however it was started. Right after an add-on restart in the middle of a task, the track is kept.

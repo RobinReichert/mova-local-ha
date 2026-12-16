@@ -128,6 +128,21 @@ entity: vacuum.mova_v50_ultra
 
 Cleaning stands above station on the left; the history is on the right, exactly as tall as the two together, and its list scrolls. Below 700 px, as on a phone, all three stack. In a sections dashboard give the section a width of two or more columns, since a normal section is narrower than 700 px. Options: `entity` (required), `prefix` and `show_map`.
 
+## Swipe card
+
+The cards in one frame, one at a time. Swipe sideways or press a button at the top to switch:
+
+```yaml
+type: custom:mova-swipe-card
+entity: vacuum.mova_v50_ultra
+cards:
+  - cleaning
+  - station
+  - history
+```
+
+`cards` picks which cards are in it and their order; without it, all three. The first one shows when the dashboard opens. With a single card there are no buttons. All pages are as tall as the tallest, so the dashboard does not jump when you switch, and the history's list scrolls. Other options: `entity` (required), `prefix` and `show_map`. The entity and the cards can also be set in Home Assistant's visual card editor.
+
 ## Demo
 
 `dashboard/demo.html` runs the card with made-up states: docked, cleaning, paused, CleanGenius on, error, offline, and light or dark. Service calls are listed next to the card instead of being sent. Open it through any local web server from the `dashboard` folder (for example `python3 -m http.server --directory dashboard`), because browsers don't load the card script from a `file://` page.

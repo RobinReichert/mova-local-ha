@@ -18,19 +18,29 @@
   .card { width: 520px; max-width: 100%; }
   #log { flex: 1; min-width: 260px; font: 12px/1.5 ui-monospace, monospace; color: var(--primary-text-color); white-space: pre-wrap;
     background: var(--card-background-color); border-radius: 12px; padding: 10px; max-height: 80vh; overflow: auto; }
-  ha-card { display: block; background: var(--card-background-color); border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
 </style>
 </head>
 <body class="light">
 <div class="bar" id="bar"></div>
 <div class="wrap">
+  <div class="card"><mova-swipe-card id="swipe"></mova-swipe-card></div>
   <div class="card"><mova-vacuum-card id="card"></mova-vacuum-card></div>
   <div class="card"><mova-station-card id="station"></mova-station-card></div>
   <div class="card"><mova-history-card id="history"></mova-history-card></div>
   <div style="width:100%"><mova-overview-card id="overview"></mova-overview-card></div>
   <div id="log">Service calls appear here.</div>
 </div>
-<script>customElements.define("ha-card", class extends HTMLElement {});</script>
+<script>
+// Stands in for HA's card frame, with the same theme variables.
+customElements.define("ha-card", class extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" }).innerHTML = `<style>:host { display: block; position: relative; box-sizing: border-box;
+      background: var(--ha-card-background, var(--card-background-color)); border-radius: var(--ha-card-border-radius, 12px);
+      box-shadow: var(--ha-card-box-shadow, none); border: var(--ha-card-border-width, 1px) solid var(--divider-color, rgba(128,128,128,.3)); }</style><slot></slot>`;
+  }
+});
+</script>
 <script src="mova-vacuum-card.js"></script>
 <script>
 const P = "mova_v50_ultra";
@@ -191,7 +201,7 @@ let lines = [];
 
 const station = document.getElementById("station");
 function push() {
-  document.getElementById("overview").hass = document.getElementById("history").hass = station.hass = card.hass = {
+  document.getElementById("swipe").hass = document.getElementById("overview").hass = document.getElementById("history").hass = station.hass = card.hass = {
     states, entities: { [`vacuum.${P}`]: { area_id: "hallway" } }, areas: { hallway: { name: "Hallway" } }, devices: {},
     user: { is_admin: true },
     callWS: (msg) => { // the Supervisor, for the map editor button
@@ -234,6 +244,7 @@ theme.onclick = () => { document.body.classList.toggle("dark"); document.body.cl
 bar.append(theme);
 
 card.setConfig({ type: "custom:mova-vacuum-card", entity: `vacuum.${P}` });
+document.getElementById("swipe").setConfig({ type: "custom:mova-swipe-card", entity: `vacuum.${P}` });
 document.getElementById("overview").setConfig({ type: "custom:mova-overview-card", entity: `vacuum.${P}` });
 document.getElementById("history").setConfig({ type: "custom:mova-history-card", entity: `vacuum.${P}` });
 station.setConfig({ type: "custom:mova-station-card", entity: `vacuum.${P}` });

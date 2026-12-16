@@ -1241,9 +1241,9 @@
         return `<button class="big-btn ${spin ? "busy" : ""}" data-action="press" data-entity="${esc(id)}" ${!press && (usable(st) || st.state === "unknown") ? "" : "disabled"}
             title="${usable(st) || st.state === "unknown" ? "" : "Not possible right now"}">${spin ? SPINNER : icon(ic)}<span>${esc(label)}</span></button>`;
       }).join("");
-      const name = this._config.title || "Station";
+      const name = this._config.title ?? "Station";
       this.shadowRoot.innerHTML = `<style>${STYLE}${STATION_STYLE}</style><ha-card>
-        <div class="head"><div class="title"><span class="name">${esc(name)}</span></div></div>
+        ${name && `<div class="head"><div class="title"><span class="name">${esc(name)}</span></div></div>`}
         <div class="status">
           <div class="big">${esc(big)}</div>
           <div class="sub"><span class="when">${esc(detail)}</span></div>
@@ -1514,7 +1514,7 @@
       const sub = last ? `Last clean · ${last.area} m² in ${minutes(last.min)}`
         : sensor ? "Cleans appear here once the robot reports one" : "The add-on's cleaning history sensor is missing";
       this.shadowRoot.innerHTML = `${style}<ha-card>
-        <div class="head"><div class="title"><span class="name">${esc(this._config.title || "History")}</span></div></div>
+        ${(this._config.title ?? "History") && `<div class="head"><div class="title"><span class="name">${esc(this._config.title ?? "History")}</span></div></div>`}
         <div class="status"><div class="big">${esc(big)}</div><div class="sub"><span class="when">${esc(sub)}</span></div></div>
         ${this._weekHtml(records)}
         <div class="totals">${HISTORY_TOTALS.map(([key, label, ic]) => `<button class="total" data-action="more-info"
@@ -1622,10 +1622,141 @@
     getGridOptions() { return { columns: "full" }; }
   }
 
+  // --------------------------------------------------------------------------------------------------- swipe card
+  const PAGES = { // `cards` option: [element, button text, icon]
+    cleaning: ["mova-vacuum-card", "Cleaning", "robot"],
+    station: ["mova-station-card", "Station", "dock"],
+    history: ["mova-history-card", "History", "clock"],
+  };
+
+  // The cards one at a time in one frame: swipe sideways or press a button. All pages are as tall as the tallest, so
+  // the dashboard below does not jump; the history fills that height and scrolls.
+  class MovaSwipeCard extends HTMLElement {
+    static getStubConfig(hass) { return { ...MovaVacuumCard.getStubConfig(hass), cards: Object.keys(PAGES) }; }
+
+    static getConfigForm() {
+      return {
+        schema: [
+          { name: "entity", required: true, selector: { entity: { domain: "vacuum" } } },
+          { name: "cards", selector: { select: { multiple: true, reorder: true, mode: "dropdown",
+            options: Object.entries(PAGES).map(([value, [, label]]) => ({ value, label })) } } },
+        ],
+        computeLabel: (s) => ({ entity: "Vacuum", cards: "Cards, in this order" })[s.name],
+      };
+    }
+
+    setConfig(config) {
+      const { title, type, cards, ...rest } = config || {};
+      const keys = cards === undefined || (Array.isArray(cards) && !cards.length) ? Object.keys(PAGES) : cards;
+      if (!Array.isArray(keys) || keys.some((k) => !Object.hasOwn(PAGES, k)) || new Set(keys).size !== keys.length) {
+        throw new Error(`'cards' is a list of ${Object.keys(PAGES).join(", ")}, each at most once`);
+      }
+      if (!this.shadowRoot) this._build();
+      if (this._keys?.join() !== keys.join()) this._fill(keys);
+      for (const card of this._cards) card.setConfig({ ...rest, title: "", fill: true });
+    }
+
+    _build() {
+      this.attachShadow({ mode: "open" }).innerHTML = `<style>${SWIPE_STYLE}</style>
+        <ha-card><div class="bar" role="tablist"></div><div class="track"></div></ha-card>`;
+      this._bar = this.shadowRoot.querySelector(".bar");
+      this._track = this.shadowRoot.querySelector(".track");
+      this._bar.addEventListener("click", (e) => {
+        const tab = e.target.closest("button");
+        if (tab) this._go([...this._bar.children].indexOf(tab));
+      });
+      this._bar.addEventListener("keydown", (e) => {
+        const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+        const tab = step && this._bar.children[this._page + step];
+        if (!tab) return;
+        e.preventDefault();
+        this._go(this._page + step);
+        tab.focus();
+      });
+      this._track.addEventListener("scroll", () => {
+        clearTimeout(this._settle);
+        this._settle = setTimeout(() => { this._going = false; this._follow(); }, 150);
+        if (!this._going) this._follow();
+      }, { passive: true });
+      new ResizeObserver(() => this._stay()).observe(this._track);
+    }
+
+    _fill(keys) {
+      const current = this._keys?.[this._page];
+      this._keys = keys;
+      this._cards = keys.map((k) => document.createElement(PAGES[k][0]));
+      this._bar.hidden = keys.length < 2;
+      this._bar.innerHTML = keys.map((k) => `<button type="button" role="tab">${icon(PAGES[k][2], 20)}<span>${PAGES[k][1]}</span></button>`).join("");
+      this._track.replaceChildren(...this._cards.map((card, i) => {
+        const page = document.createElement("div");
+        page.className = "page";
+        page.setAttribute("role", "tabpanel");
+        page.setAttribute("aria-label", PAGES[keys[i]][1]);
+        card.toggleAttribute("fill", true);
+        if (this._hass) card.hass = this._hass;
+        page.append(card);
+        return page;
+      }));
+      this._show(Math.max(0, keys.indexOf(current)));
+      this._stay();
+    }
+
+    // Marks page `i` as the current one; the others cannot be reached by keyboard or screen reader.
+    _show(i) {
+      this._page = i;
+      [...this._bar.children].forEach((tab, n) => { tab.setAttribute("aria-selected", n === i); tab.tabIndex = n === i ? 0 : -1; });
+      [...this._track.children].forEach((page, n) => { page.inert = n !== i; });
+    }
+
+    _go(i) {
+      if (i === this._page) return;
+      this._going = true; // the buttons do not light up for the pages in between
+      this._show(i);
+      const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      this._track.scrollTo({ left: i * this._track.clientWidth, behavior: calm ? "instant" : "smooth" });
+    }
+
+    // After a swipe: the page that is mostly in view.
+    _follow() {
+      const w = this._track.clientWidth;
+      if (!w || w !== this._width) return; // resized: _stay() puts the page back
+      const i = Math.min(this._keys.length - 1, Math.max(0, Math.round(this._track.scrollLeft / w)));
+      if (i !== this._page) this._show(i);
+    }
+
+    // Keeps the page when the width changes or HA moves the card.
+    _stay() {
+      this._width = this._track.clientWidth;
+      if (this._width) this._track.scrollTo({ left: this._page * this._width, behavior: "instant" });
+    }
+
+    connectedCallback() { if (this._track) requestAnimationFrame(() => this._stay()); }
+    set hass(hass) { this._hass = hass; for (const card of this._cards || []) card.hass = hass; }
+    getCardSize() { return 10; }
+  }
+
+  const SWIPE_STYLE = `
+    :host { display: block; }
+    ha-card { overflow: hidden; color: var(--primary-text-color, #1c1c1c); }
+    .bar { display: flex; gap: 4px; margin: 12px 12px 0; padding: 4px; border-radius: 14px; background: var(--secondary-background-color, #f1f1f1); }
+    .bar[hidden] { display: none; }
+    .bar button { all: unset; box-sizing: border-box; flex: 1 1 0; min-width: 0; min-height: 40px; display: flex; align-items: center; justify-content: center; gap: 6px;
+                  padding: 4px 6px; border-radius: 10px; cursor: pointer; font-size: 15px; color: var(--secondary-text-color, #6b6b6b); transition: background .2s, color .2s; }
+    .bar svg { flex: none; }
+    .bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bar button[aria-selected="true"] { background: var(--card-background-color, #fff); color: var(--primary-text-color, #1c1c1c); font-weight: 500; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+    .bar button:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); }
+    .track { display: flex; direction: ltr; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
+    .track::-webkit-scrollbar { display: none; }
+    .page { flex: 0 0 100%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); scroll-snap-align: start; scroll-snap-stop: always;
+            --ha-card-background: none; --ha-card-box-shadow: none; --ha-card-border-width: 0; --ha-card-border-radius: 0; }
+  `;
+
   if (!customElements.get("mova-overview-card")) customElements.define("mova-overview-card", MovaOverviewCard);
   if (!customElements.get("mova-vacuum-card")) customElements.define("mova-vacuum-card", MovaVacuumCard);
   if (!customElements.get("mova-station-card")) customElements.define("mova-station-card", MovaStationCard);
   if (!customElements.get("mova-history-card")) customElements.define("mova-history-card", MovaHistoryCard);
+  if (!customElements.get("mova-swipe-card")) customElements.define("mova-swipe-card", MovaSwipeCard);
   window.customCards = window.customCards || [];
   if (!window.customCards.some((c) => c.type === "mova-vacuum-card")) {
     window.customCards.push({ type: "mova-vacuum-card", name: "MOVA vacuum", description: "Clean rooms, pick mode and intensities (MOVA Local)." });
@@ -1638,6 +1769,9 @@
   }
   if (!window.customCards.some((c) => c.type === "mova-overview-card")) {
     window.customCards.push({ type: "mova-overview-card", name: "MOVA overview", description: "Cleaning and station with the history beside them (MOVA Local)." });
+  }
+  if (!window.customCards.some((c) => c.type === "mova-swipe-card")) {
+    window.customCards.push({ type: "mova-swipe-card", name: "MOVA swipe", description: "Cleaning, station and history in one card, to swipe or switch by button (MOVA Local)." });
   }
   console.info(`%c MOVA-VACUUM-CARD %c ${VERSION} `, "background:#222;color:#fff", "");
 })();

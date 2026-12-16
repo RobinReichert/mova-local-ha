@@ -78,3 +78,13 @@ def test_history_card_reads_published_totals_and_record_fields():
     assert used <= set(record) and all(f"r.{field}" in CARD for field in used)
     assert (record["cleaning_time"], record["cleaned_area"]) == ("64 min", "55 m²")  # the card reads the leading number
     assert record["cleanup_method"] == "Cleangenius" and '"Cleangenius"' in CARD  # the card corrects its spelling
+
+
+def test_swipe_card_pages_are_cards_in_the_file_and_documented():
+    start = CARD.index("const PAGES = {")
+    pages = re.findall(r'^\s{4}(\w+): \["([\w-]+)"', CARD[start:CARD.index("};", start)], re.M)
+    assert [key for key, _ in pages] == ["cleaning", "station", "history"]
+    doc = (Path(__file__).resolve().parent.parent / "docs" / "DASHBOARD.md").read_text()
+    for key, tag in pages:
+        assert f'customElements.define("{tag}"' in CARD, tag
+        assert f"  - {key}\n" in doc, key
