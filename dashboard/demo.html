@@ -172,6 +172,13 @@ const station = document.getElementById("station");
 function push() {
   document.getElementById("overview").hass = document.getElementById("history").hass = station.hass = card.hass = {
     states, entities: { [`vacuum.${P}`]: { area_id: "hallway" } }, areas: { hallway: { name: "Hallway" } }, devices: {},
+    user: { is_admin: true },
+    callWS: (msg) => { // the Supervisor, for the map editor button
+      lines.unshift(`${new Date().toLocaleTimeString()}  ${msg.method} ${msg.endpoint}`);
+      log.textContent = lines.slice(0, 40).join("\n");
+      return Promise.resolve({ "/addons": { addons: [{ slug: "a1b2c3d4_mova_local", state: "started" }] },
+        "/addons/a1b2c3d4_mova_local/info": { state: "started", ingress_url: "/api/hassio_ingress/TOKEN/" }, "/ingress/session": { session: "demo" } }[msg.endpoint]);
+    },
     callService(domain, service, data) {
       lines.unshift(`${new Date().toLocaleTimeString()}  ${domain}.${service} ${JSON.stringify(data)}`);
       log.textContent = lines.slice(0, 40).join("\n");

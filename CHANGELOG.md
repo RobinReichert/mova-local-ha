@@ -18,6 +18,8 @@ New overview card, `custom:mova-overview-card`: cleaning above station with the 
 
 The cards react at once to a press: the button spins and the status says "Starting…" until the robot confirms, and settings show the new choice right away.
 
+The cleaning card has a map button above the map that opens the add-on's map editor over the dashboard (admin users).
+
 ## 0.3.24
 
 The track on the map shows only the current clean, or the last one. The add-on cleared the collected path only when a clean was started with the robot's plain start command, so room cleans and starts from Home Assistant added to the old track. Now it starts again whenever a new task begins, however it was started. Right after an add-on restart in the middle of a task, the track is kept.

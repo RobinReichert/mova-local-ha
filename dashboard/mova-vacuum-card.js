@@ -36,6 +36,7 @@
     close: '<path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     battery: '<rect x="8" y="4" width="8" height="17" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="10" y="2.5" width="4" height="2" rx=".5" fill="currentColor"/>',
     chevron: '<path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    editmap: '<path d="M11 18.2 9 17.5l-5 2v-13l5-2 6 2 5-2V10M9 4.5v13M15 6.5V11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="m13.5 20 .6-2.8 4.6-4.6 2.2 2.2-4.6 4.6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
     robot: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="13.5" r="2.3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.6 8.2h12.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
     sparkle: '<path d="M10.5 5c.8 4.2 2.3 5.7 6.5 6.5-4.2.8-5.7 2.3-6.5 6.5-.8-4.2-2.3-5.7-6.5-6.5 4.2-.8 5.7-2.3 6.5-6.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M18 4v4M16 6h4M18.5 16.5v3M17 18h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
     area: '<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
@@ -230,6 +231,52 @@
   }
   const SPINNER = '<i class="spinner" aria-hidden="true"></i>';
   const JOB_WAIT = 30000, SELECT_WAIT = 10000, STATION_WAIT = 20000; // ms
+
+  // The add-on's map editor. Home Assistant opens an add-on only at its start page, whatever the address says, so the
+  // card opens the editor itself, in a window over the dashboard, with the same ingress session HA's add-on page uses.
+  // Supervisor calls are for admins only.
+  const supervisor = (hass, endpoint, method = "get", data) =>
+    hass.callWS({ type: "supervisor/api", endpoint, method, ...(data ? { data } : {}) });
+
+  // Slug of the installed add-on ("<repository id>_mova_local"), or null. Asked once per page.
+  let editorSlug;
+  const findEditor = (hass) => (editorSlug ??= supervisor(hass, "/addons").then((res) => {
+    const ours = (res?.addons || []).filter((a) => /(^|_)mova_local$/.test(a.slug));
+    return (ours.find((a) => a.state === "started") || ours[0])?.slug || null;
+  }).catch(() => null));
+
+  async function openEditor(hass) {
+    const slug = await findEditor(hass);
+    const [info, { session }] = await Promise.all([supervisor(hass, `/addons/${slug}/info`), supervisor(hass, "/ingress/session", "post")]);
+    if (!info.ingress_url || info.state !== "started") throw new Error("the add-on is not running");
+    document.cookie = `ingress_session=${session};path=/api/hassio_ingress/;SameSite=Strict${location.protocol === "https:" ? ";Secure" : ""}`;
+    const dialog = document.createElement("dialog");
+    dialog.setAttribute("aria-label", "Map editor");
+    dialog.innerHTML = `<style>
+        .mova-editor { position: fixed; inset: 0; box-sizing: border-box; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0;
+          border: 0; background: var(--primary-background-color, #fafafa); color: var(--primary-text-color, #1c1c1c); }
+        .mova-editor > div { display: flex; flex-direction: column; height: 100%; box-sizing: border-box;
+          padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+        .mova-editor header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 8px 8px 8px 20px; font-size: 18px; font-weight: 500; }
+        .mova-editor button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
+        .mova-editor iframe { flex: 1; min-height: 0; width: 100%; border: 0; }
+      </style><div><header><span>Map editor</span><button type="button" aria-label="Close">${icon("close")}</button></header>
+      <iframe title="Map editor" src="${esc(`${info.ingress_url.replace(/\/?$/, "/")}map`)}"></iframe></div>`;
+    dialog.className = "mova-editor";
+    const alive = setInterval(() => supervisor(hass, "/ingress/validate_session", "post", { session }).catch(() => {}), 60000);
+    const close = () => dialog.close();
+    dialog.addEventListener("close", () => {
+      clearInterval(alive);
+      window.removeEventListener("location-changed", close);
+      window.removeEventListener("popstate", close);
+      dialog.remove();
+    });
+    dialog.querySelector("button").addEventListener("click", close);
+    window.addEventListener("location-changed", close); // HA went to another page, or the phone's back button
+    window.addEventListener("popstate", close);
+    document.body.append(dialog);
+    dialog.showModal();
+  }
 
   class MovaVacuumCard extends HTMLElement {
     _wait = new Waiting(() => this._render());
@@ -579,6 +626,14 @@
         case "select":
           this._select(el.dataset.key, el.dataset.option);
           break;
+        case "editor":
+          if (this._opening) break;
+          this._opening = true;
+          this._render();
+          openEditor(this._hass).catch((err) => this.dispatchEvent(new CustomEvent("hass-notification", {
+            bubbles: true, composed: true, detail: { message: `The map editor did not open: ${err?.message || err}` },
+          }))).finally(() => { this._opening = false; this._render(); });
+          break;
         case "more-info":
           this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: entity_id } }));
           break;
@@ -651,7 +706,13 @@
       if (this._config.show_map && usable(map) && map.attributes.entity_picture) {
         const src = mapSrc(map);
         const smooth = this._smooth?.src === src && this._smooth.url; // already smoothed: no flash of the square map
-        return `<div class="hero map"><div class="map-wrap" data-action="map">
+        if (this._editor === undefined && this._hass.user?.is_admin && this._hass.callWS) {
+          this._editor = null; // asking
+          findEditor(this._hass).then((slug) => { this._editor = slug; if (slug) this._render(); });
+        }
+        const tools = this._editor ? `<div class="maptools"><button class="maptool" data-action="editor" title="Edit the map"
+            aria-label="Edit the map">${this._opening ? SPINNER : icon("editmap", 22)}</button></div>` : "";
+        return `<div class="hero map">${tools}<div class="map-wrap" data-action="map">
             <img id="mapimg" src="${esc(smooth || src)}" ${smooth ? `data-orig="${esc(src)}"` : ""} alt="Floor plan"><div class="hl"></div><div class="pick"></div><svg class="trail" aria-hidden="true"></svg><div class="labels"></div></div>${badge}</div>`;
       }
       return `<div class="hero">${ROBOT_SVG}${badge}</div>`;
@@ -885,6 +946,11 @@
     svg.trail .bot { fill: var(--primary-color, #03a9f4); stroke: var(--card-background-color, #fff); stroke-width: 2.5;
                        vector-effect: non-scaling-stroke; }
     .hero.map { flex-direction: column; align-items: center; }
+    .maptools { align-self: stretch; display: flex; justify-content: flex-end; margin: -10px 0 6px; }
+    .maptool { all: unset; cursor: pointer; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; line-height: 0;
+               color: var(--mvc-muted); background: var(--mvc-btn-bg); }
+    .maptool:hover { color: var(--mvc-fg); }
+    .maptool:focus-visible { outline: 2px solid var(--mvc-accent); }
     .badge { position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px;
              background: var(--card-background-color, #fff); box-shadow: 0 1px 4px rgba(0,0,0,.15); font-size: 14px; font-weight: 500; white-space: nowrap; }
     .actions, .sheet-buttons { display: flex; gap: 12px; margin-top: 20px; }
