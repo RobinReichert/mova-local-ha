@@ -69,7 +69,7 @@ Rooms keep the add-on's colours, toned down to light see-through tints over the 
 
 ## Track
 
-While a job runs, the card draws the robot's track over the map, and away from the dock a dot shows where the robot is. The track goes away when the job is done; the history card has the tracks of past cleans. The track needs add-on 0.3.21 or later.
+While a job runs, the card draws the robot's track over the map and highlights the rooms of the job, done ones included, until it is finished; rooms the robot only crosses are not highlighted. A dot shows where the robot is, also on its dock. The track goes away when the job is done; the history card has the tracks of past cleans. The track needs add-on 0.3.21 or later.
 
 ## Map editor
 

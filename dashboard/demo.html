@@ -77,7 +77,8 @@ function base() {
   put(`select.${P}_cleaning_route`, "standard", { options: ["quick", "standard"] });
   put(`select.${P}_mop_temperature`, "normal", { options: ["normal", "warm"] });
   put(`camera.${P}_map`, "idle", { entity_picture: "demo-map.svg", updated_at: ago(600), rooms: ROOMS, calibration_points: CALIBRATION,
-    map_id: 1, completed_segments: null, pending_segments: null, path: PATH, vacuum_position: null });
+    map_id: 1, completed_segments: null, pending_segments: null, path: PATH,
+    vacuum_position: { x: 4400, y: 2750, a: 90 }, charger_position: { x: 4400, y: 2750, a: 90 } });
   // station
   for (const [k, v] of Object.entries({ clean_water_tank_status: "installed", dirty_water_tank_status: "installed",
     dust_bag_status: "installed", detergent_status: "installed", self_wash_base_status: "idle", auto_empty_status: "idle",
@@ -112,9 +113,16 @@ const SCENARIOS = {
     s[`sensor.${P}_state`].state = "sweeping_and_mopping";
     s[`sensor.${P}_battery_level`].state = "74";
     s[`sensor.${P}_cleaning_progress`].state = "38";
-    s[`sensor.${P}_current_room`].state = "Living room";
+    Object.assign(s[`sensor.${P}_current_room`], { state: "Living room", attributes: { room_id: 1 } });
     Object.assign(s[`camera.${P}_map`].attributes, { completed_segments: [2], pending_segments: [1, 4], vacuum_position: ROBOT_AT });
     for (const k of ["cleangenius", "mop_pad_humidity", "cleaning_route"]) s[`select.${P}_${k}`].state = "unavailable";
+    return s;
+  },
+  "Crossing a room": (s) => { // on its way from the kitchen to the office, through the hallway
+    s = SCENARIOS["Cleaning"](s);
+    Object.assign(s[`camera.${P}_map`].attributes, { completed_segments: [2], pending_segments: [6], vacuum_position: { x: 5000, y: 3000, a: 0 } });
+    s[`vacuum.${P}`].attributes.current_segment = 4;
+    Object.assign(s[`sensor.${P}_current_room`], { state: "Hallway", attributes: { room_id: 4 } });
     return s;
   },
   "Paused": (s) => {

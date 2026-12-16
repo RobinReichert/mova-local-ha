@@ -493,9 +493,8 @@
       }
       const points = this._roomPoints(f);
       const mask = this._roomMask(img, points);
-      const running = ["cleaning", "paused", "returning"].includes(vac.state);
-      const cur = vac.attributes.current_segment;
-      const lit = new Set(running ? (cur != null ? [cur] : []) : this._rooms);
+      // The rooms of the job until it is done, not the one the robot happens to cross; without a job the picked ones.
+      const lit = this._jobRooms(vac) || new Set(this._rooms);
       // Fade every room that is not picked: a layer in the card colour, masked to those rooms (follows the theme).
       const fade = this.shadowRoot.querySelector(".hl");
       if (fade && mask.ids && lit.size) {
@@ -524,28 +523,48 @@
       const labels = this.shadowRoot.querySelector(".labels");
       if (labels) {
         labels.innerHTML = points.filter((p) => !p.hidden && p.px >= 0 && p.py >= 0 && p.px <= mask.w && p.py <= mask.h).map((p) =>
-          `<span class="rlabel ${lit.has(p.id) ? "on" : ""}" style="left:${(p.px / mask.w) * 100}%;top:${(p.py / mask.h) * 100}%">${esc(p.name)}</span>`).join("");
+          `<span class="rlabel ${lit.has(p.id) ? "on" : ""}" style="left:${(p.px / mask.w) * 100}%;top:${(p.py / mask.h) * 100}%">${esc(p.name)}</span>`).join("") + this._robotDot(f, mask.w, mask.h, vac);
       }
     }
 
-    // The robot's track (camera attribute `path`: lines of robot mm) and, away from the dock, the robot itself.
+    // A job is open. The add-on lists rooms only while one is, also when the robot charges or washes in between.
+    _inJob(vac) {
+      const attrs = this._st(this._id("camera", "map"))?.attributes || {};
+      return ["cleaning", "paused", "returning"].includes(vac.state)
+        || Array.isArray(attrs.completed_segments) || Array.isArray(attrs.pending_segments);
+    }
+
+    // Room ids the open job cleans, done ones included; null without a job. The rooms sent from this card count first;
+    // else the robot's lists, the last ones it gave.
+    _jobRooms(vac) {
+      if (!this._inJob(vac)) {
+        this._sent = this._listed = null;
+        return null;
+      }
+      const attrs = this._st(this._id("camera", "map"))?.attributes || {};
+      const ids = [...(attrs.completed_segments || []), ...(attrs.pending_segments || [])];
+      if (ids.length) this._listed = ids;
+      return new Set(this._sent || this._listed || []);
+    }
+
+    // The robot's track (camera attribute `path`: lines of robot mm).
     _drawTrack(f, w, h, vac) {
       const svg = this.shadowRoot.querySelector("svg.trail");
       if (!svg) return;
       const attrs = this._st(this._id("camera", "map"))?.attributes || {};
       svg.setAttribute("viewBox", `0 0 ${w} ${h}`);
       svg.setAttribute("preserveAspectRatio", "none");
-      // The track shows until the job is done; the history card has those of past cleans. The add-on lists rooms only
-      // while a task is open, also when the robot charges or washes in the middle of it.
-      const job = ["cleaning", "paused", "returning"].includes(vac.state)
-        || Array.isArray(attrs.completed_segments) || Array.isArray(attrs.pending_segments);
-      let out = job ? trackLines(attrs.path, f) : "";
-      const pos = attrs.vacuum_position;
-      if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.y) && vac.state !== "docked") {
-        const [x, y] = f(pos.x, pos.y);
-        out += `<circle class="bot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(Math.max(w, h) / 70).toFixed(1)}"/>`;
-      }
-      svg.innerHTML = out;
+      // The track shows until the job is done; the history card has those of past cleans.
+      svg.innerHTML = this._inJob(vac) ? trackLines(attrs.path, f) : "";
+    }
+
+    // The robot, above the room names so none covers it.
+    _robotDot(f, w, h, vac) {
+      const attrs = this._st(this._id("camera", "map"))?.attributes || {};
+      const pos = attrs.vacuum_position || (vac.state === "docked" ? attrs.charger_position : null);
+      if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return "";
+      const [x, y] = f(pos.x, pos.y);
+      return `<span class="bot" style="left:${(x / w) * 100}%;top:${(y / h) * 100}%"></span>`;
     }
 
     _roomAt(e, el) {
@@ -571,6 +590,7 @@
       if (this._repeats > 1) params.repeats = this._repeats;
       // The rooms stay picked until the clean runs, so they are still there for another try.
       this._job("start", "Starting…", ["cleaning"], "send_command", { command: "clean_segment", params }, () => {
+        this._sent = segments;
         this._rooms = [];
         this._repeats = 1;
       });
@@ -701,7 +721,8 @@
       const busy = ["cleaning", "returning", "paused"].includes(vac.state);
       const badges = [];
       if (busy && usable(progress)) badges.push(`${esc(progress.state)}%`);
-      if (busy && usable(room)) badges.push(esc(room.state));
+      const crossing = !this._jobRooms(vac)?.has(room?.attributes?.room_id); // on its way through another room
+      if (busy && usable(room) && !crossing) badges.push(esc(room.state));
       const badge = badges.length ? `<div class="badge">${badges.join(" · ")}</div>` : "";
       if (this._config.show_map && usable(map) && map.attributes.entity_picture) {
         const src = mapSrc(map);
@@ -749,12 +770,10 @@
     _progressRooms(vac) {
       const map = this._st(this._id("camera", "map"))?.attributes || {};
       const done = new Set(map.completed_segments || vac.attributes.completed_segments || []);
-      const todo = map.pending_segments || [];
-      const cur = vac.attributes.current_segment;
       const names = new Map(this._mapRooms());
-      const ids = [...new Set([...done, ...(cur != null ? [cur] : []), ...todo])].filter((id) => names.has(id));
+      const ids = [...(this._jobRooms(vac) || [])].filter((id) => names.has(id));
       if (!ids.length) return "";
-      return `<div class="pills">${ids.map((id) => `<span class="pill ${done.has(id) ? "done" : ""} ${id === cur ? "cur" : ""}">
+      return `<div class="pills">${ids.map((id) => `<span class="pill ${done.has(id) ? "done" : ""}">
         ${done.has(id) ? icon("check", 14) : ""}${esc(names.get(id))}</span>`).join("")}</div>`;
     }
 
@@ -943,8 +962,8 @@
     svg.trail { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
     svg.trail polyline { fill: none; stroke: var(--mvc-fg); stroke-opacity: .45; stroke-width: 1.4; stroke-linejoin: round;
                          stroke-linecap: round; vector-effect: non-scaling-stroke; }
-    svg.trail .bot { fill: var(--primary-color, #03a9f4); stroke: var(--card-background-color, #fff); stroke-width: 2.5;
-                       vector-effect: non-scaling-stroke; }
+    .labels .bot { position: absolute; box-sizing: border-box; width: 14px; height: 14px; border-radius: 50%; transform: translate(-50%, -50%);
+                   background: var(--primary-color, #03a9f4); border: 2.5px solid var(--card-background-color, #fff); box-shadow: 0 1px 3px rgba(0,0,0,.35); }
     .hero.map { flex-direction: column; align-items: center; }
     .maptools { align-self: stretch; display: flex; justify-content: flex-end; margin: -10px 0 6px; }
     .maptool { all: unset; cursor: pointer; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; line-height: 0;
@@ -973,7 +992,6 @@
     .pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 16px; }
     .pill { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; background: var(--mvc-btn-bg); font-size: 13px; color: var(--mvc-muted); }
     .pill.done { color: var(--mvc-fg); }
-    .pill.cur { background: var(--mvc-accent); color: var(--text-primary-color, #fff); }
     .stepper { display: flex; align-items: center; gap: 12px; font-size: 17px; font-weight: 500; }
     .stepper .icon-btn { font-size: 20px; background: var(--card-background-color, #fff); }
     .icon-btn[disabled] { opacity: .4; cursor: default; }
