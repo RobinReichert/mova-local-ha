@@ -75,6 +75,10 @@ While a job runs, the card draws the robot's track over the map and highlights t
 
 The map button above the map opens the add-on's map editor over the dashboard, without going through the setup page. It shows for admin users only, because Home Assistant gives only them access to add-ons, and only when the card shows the map.
 
+## On the way back
+
+While the robot drives home after a job, the card offers only Stop; a new clean can be started once it is on the dock. When it returns in the middle of a job, for example to wash the mop, Pause and Stop stay.
+
 ## While the robot answers
 
 The robot takes a few seconds to confirm a command. Until then the pressed button spins and the status says what was asked for ("Starting…"); a changed setting shows at once and pulses. Without an answer, a job command ends after 30 seconds with a message and your picked rooms are kept; a setting goes back to what the robot reports after 10 seconds.

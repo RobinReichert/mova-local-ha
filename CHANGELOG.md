@@ -22,6 +22,8 @@ The cleaning card has a map button above the map that opens the add-on's map edi
 
 During a job the cleaning card highlights the rooms of the job until it is done, not the room the robot is in, and no longer names rooms the robot only crosses. The robot stays on the map while docked.
 
+The cleaning card no longer offers a new clean while the robot drives home; on a return in the middle of a job it keeps Pause and Stop.
+
 ## 0.3.24
 
 The track on the map shows only the current clean, or the last one. The add-on cleared the collected path only when a clean was started with the robot's plain start command, so room cleans and starts from Home Assistant added to the old track. Now it starts again whenever a new task begins, however it was started. Right after an add-on restart in the middle of a task, the track is kept.

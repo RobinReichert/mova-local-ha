@@ -125,6 +125,19 @@ const SCENARIOS = {
     Object.assign(s[`sensor.${P}_current_room`], { state: "Hallway", attributes: { room_id: 4 } });
     return s;
   },
+  "Returning to wash": (s) => {
+    s = SCENARIOS["Cleaning"](s);
+    s[`vacuum.${P}`].state = "returning";
+    s[`sensor.${P}_state`].state = "returning_to_wash";
+    return s;
+  },
+  "Going home": (s) => {
+    s = SCENARIOS["Returning to wash"](s);
+    s[`sensor.${P}_state`].state = "returning";
+    s[`sensor.${P}_cleaning_progress`].state = "unavailable";
+    Object.assign(s[`camera.${P}_map`].attributes, { completed_segments: null, pending_segments: null });
+    return s;
+  },
   "Paused": (s) => {
     s = SCENARIOS["Cleaning"](s);
     Object.assign(s[`vacuum.${P}`], { state: "paused", last_changed: ago(3) });

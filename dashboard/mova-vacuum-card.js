@@ -529,9 +529,11 @@
 
     // A job is open. The add-on lists rooms only while one is, also when the robot charges or washes in between.
     _inJob(vac) {
+      return ["cleaning", "paused", "returning"].includes(vac.state) || this._taskOpen();
+    }
+    _taskOpen() {
       const attrs = this._st(this._id("camera", "map"))?.attributes || {};
-      return ["cleaning", "paused", "returning"].includes(vac.state)
-        || Array.isArray(attrs.completed_segments) || Array.isArray(attrs.pending_segments);
+      return Array.isArray(attrs.completed_segments) || Array.isArray(attrs.pending_segments);
     }
 
     // Room ids the open job cleans, done ones included; null without a job. The rooms sent from this card count first;
@@ -746,8 +748,12 @@
       const busy = (button) => (job?.button === button ? "busy" : ""); // the pressed one spins, the others wait
       const face = (button, ic, label) => (busy(button) ? `${SPINNER}<span>${esc(job.label)}</span>` : `${icon(ic)}<span>${esc(label)}</span>`);
       const off = s === "unavailable";
-      const running = ["cleaning", "paused"].includes(s);
-      if (running) {
+      if (s === "returning" && !this._taskOpen()) { // the job is over: no new one until the robot is home
+        return `<div class="selection hint">On its way to the dock. You can start a new clean once it is there.</div><div class="actions">
+          <button class="big-btn ${busy("stop")}" data-action="stop-here" ${job ? "disabled" : ""}>${face("stop", "stop", "Stop")}</button>
+        </div>`;
+      }
+      if (["cleaning", "paused", "returning"].includes(s)) { // returning in the middle of a job: to wash the mop, empty, …
         const paused = s === "paused";
         return `${this._progressRooms(vac)}<div class="actions">
           <button class="big-btn ${busy("pause")}" data-action="${paused ? "resume" : "pause"}" ${job ? "disabled" : ""}>${face("pause", paused ? "play" : "pause", paused ? "Resume" : "Pause")}</button>
