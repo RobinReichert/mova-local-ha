@@ -523,7 +523,7 @@
       const labels = this.shadowRoot.querySelector(".labels");
       if (labels) {
         labels.innerHTML = points.filter((p) => !p.hidden && p.px >= 0 && p.py >= 0 && p.px <= mask.w && p.py <= mask.h).map((p) =>
-          `<span class="rlabel ${lit.has(p.id) ? "on" : ""}" style="left:${(p.px / mask.w) * 100}%;top:${(p.py / mask.h) * 100}%">${esc(p.name)}</span>`).join("") + this._robotDot(f, mask.w, mask.h, vac);
+          `<span class="rlabel ${lit.has(p.id) ? "on" : ""}" style="left:${(p.px / mask.w) * 100}%;top:${(p.py / mask.h) * 100}%">${esc(p.name)}</span>`).join("") + this._robotDot(f, mask.w, mask.h);
       }
     }
 
@@ -558,10 +558,12 @@
       svg.innerHTML = this._inJob(vac) ? trackLines(attrs.path, f) : "";
     }
 
-    // The robot, above the room names so none covers it.
-    _robotDot(f, w, h, vac) {
+    // The robot, above the room names so none covers it. Without a position (a job has just started and the robot has
+    // not sent one yet) it stays where it was last on this map, else on its dock.
+    _robotDot(f, w, h) {
       const attrs = this._st(this._id("camera", "map"))?.attributes || {};
-      const pos = attrs.vacuum_position || (vac.state === "docked" ? attrs.charger_position : null);
+      if (attrs.vacuum_position) this._lastPos = { map: attrs.map_id, pos: attrs.vacuum_position };
+      const pos = this._lastPos?.map === attrs.map_id ? this._lastPos.pos : attrs.charger_position;
       if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return "";
       const [x, y] = f(pos.x, pos.y);
       return `<span class="bot" style="left:${(x / w) * 100}%;top:${(y / h) * 100}%"></span>`;
