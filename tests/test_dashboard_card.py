@@ -163,3 +163,9 @@ def test_joystick_stays_within_the_add_ons_limits():
     drive = {k: float(v) for k, v in re.findall(r"(\w+): ([\d.]+)", re.search(r"const DRIVE = \{(.*?)\};", CARD)[1])}
     assert drive["velocity"] <= VELOCITY and drive["rotation"] <= ROTATION
     assert STEP_PERIOD * 1000 < drive["every"] < WATCHDOG * 1000 / 3
+
+
+def test_live_video_path_is_served_by_the_add_on():
+    path = re.search(r'addonFetch\(this\._hass, "([^"]+)"', CARD)[1]
+    assert path == "api/live/rt.flv"
+    assert any("rt.flv" in p.read_text() for p in Path(ent.__file__).parent.glob("*.py"))

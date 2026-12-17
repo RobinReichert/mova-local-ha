@@ -6,7 +6,7 @@ Earlier versions, from 0.1.6 (public on 5 December 2026), are in the git history
 
 Remote control: letting go twice within a second now stops the robot both times. Before, the second stop was dropped as a repeat of the first, and the safety stop after 2.5 seconds was cancelled with it.
 
-New control card, `custom:mova-control-card`, in the same file as the other cards: live video, a joystick, stop, return to dock, find, and the camera light. The swipe card has it as a fifth page.
+New control card, `custom:mova-control-card`, in the same file as the other cards: live video straight from the add-on, without the seconds of delay of Home Assistant's camera, a joystick, stop, return to dock, find, and the camera light. The swipe card has it as a fifth page.
 
 ## 0.3.25
 

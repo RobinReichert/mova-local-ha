@@ -1655,9 +1655,9 @@
   };
   const PLAN_MAX = 10; // the robot's schedules, as the add-on limits them
 
-  // POST to the add-on through Home Assistant's ingress, as its own pages do. Admins only, like every add-on page.
+  // Calls to the add-on through Home Assistant's ingress, as its own pages do. Admins only, like every add-on page.
   let addon = null; // {url, until}
-  async function addonPost(hass, path, body) {
+  async function addonFetch(hass, path, init) {
     for (let again = false; ; again = true) {
       if (!addon || addon.until < Date.now()) {
         const slug = await findEditor(hass);
@@ -1667,12 +1667,16 @@
         document.cookie = `ingress_session=${session};path=/api/hassio_ingress/;SameSite=Strict${location.protocol === "https:" ? ";Secure" : ""}`;
         addon = { url: info.ingress_url.replace(/\/?$/, "/"), until: Date.now() + 600000 };
       }
-      const res = await fetch(`${addon.url}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const res = await fetch(`${addon.url}${path}`, init);
       if (res.status === 401 && !again) { addon = null; continue; } // the session has ended: once more with a new one
-      const answer = await res.json().catch(() => ({}));
-      if (!res.ok || answer.ok === false) throw new Error(answer.error || `HTTP ${res.status}`);
-      return answer;
+      return res;
     }
+  }
+  async function addonPost(hass, path, body) {
+    const res = await addonFetch(hass, path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const answer = await res.json().catch(() => ({}));
+    if (!res.ok || answer.ok === false) throw new Error(answer.error || `HTTP ${res.status}`);
+    return answer;
   }
 
   class MovaSettingsCard extends MovaStationCard {
@@ -2150,6 +2154,146 @@
 
   // --------------------------------------------------------------------------------------------------- swipe card
   // ------------------------------------------------------------------------------------------------- control card
+  // --- live video without Home Assistant's detour: its generic camera goes through ffmpeg, which stays seconds behind.
+  // The add-on's FLV stream is read here and handed to the browser frame by frame, as fragmented MP4.
+  const bytes = (...parts) => {
+    const all = parts.map((p) => (typeof p === "string" ? Uint8Array.from(p, (c) => c.charCodeAt(0)) : p));
+    const out = new Uint8Array(all.reduce((n, p) => n + p.length, 0));
+    all.reduce((at, p) => { out.set(p, at); return at + p.length; }, 0);
+    return out;
+  };
+  const u32 = (...n) => { const v = new DataView(new ArrayBuffer(n.length * 4)); n.forEach((x, i) => v.setUint32(i * 4, x)); return new Uint8Array(v.buffer); };
+  const u16 = (...n) => Uint8Array.from(n.flatMap((x) => [x >> 8 & 255, x & 255]));
+  const box = (type, ...parts) => { const body = bytes(...parts); return bytes(u32(body.length + 8), type, body); };
+  const MATRIX = u32(0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000);
+
+  // The MP4 header for one H.264 track in milliseconds. avcC: the decoder setup, as it stands in the FLV.
+  function mp4Head(avcC, width = 864, height = 480) {
+    const avc1 = box("avc1", u32(0), u16(0, 1), u32(0, 0, 0, 0), u16(width, height), u32(0x480000, 0x480000, 0), u16(1), new Uint8Array(32), u16(24, 0xffff), box("avcC", avcC));
+    const stbl = box("stbl", box("stsd", u32(0, 1), avc1), box("stts", u32(0, 0)), box("stsc", u32(0, 0)), box("stsz", u32(0, 0, 0)), box("stco", u32(0, 0)));
+    const minf = box("minf", box("vmhd", u32(1, 0, 0)), box("dinf", box("dref", u32(0, 1), box("url ", u32(1)))), stbl);
+    const mdia = box("mdia", box("mdhd", u32(0, 0, 0, 1000, 0), u16(0x55c4, 0)), box("hdlr", u32(0, 0), "vide", u32(0, 0, 0), "v\0"), minf);
+    const trak = box("trak", box("tkhd", u32(3, 0, 0, 1, 0, 0, 0, 0, 0, 0), MATRIX, u32(width * 65536, height * 65536)), mdia);
+    return bytes(box("ftyp", "isom", u32(512), "isomiso5avc1mp41"),
+      box("moov", box("mvhd", u32(0, 0, 0, 1000, 0, 0x10000), u16(0x100, 0), u32(0, 0), MATRIX, u32(0, 0, 0, 0, 0, 0, 2)), trak, box("mvex", box("trex", u32(0, 1, 1, 0, 0, 0)))));
+  }
+  function mp4Frame(n, { time, duration, key, shift, data }) {
+    const moof = (offset) => box("moof", box("mfhd", u32(0, n)), box("traf", box("tfhd", u32(0x20000, 1)), box("tfdt", u32(0x1000000, 0, time)),
+      box("trun", u32(0x1000f01, 1, offset, duration, data.length, key ? 0x2000000 : 0x1010000, shift))));
+    return bytes(moof(moof(0).length + 8), box("mdat", data));
+  }
+
+  // Reads FLV as it arrives; onSetup(avcC) and onFrame(frame) for its H.264 track. Sound is left out.
+  function flvReader(onSetup, onFrame) {
+    let buf = new Uint8Array(0), started = false, last = null, time = 0, held = null;
+    return (piece) => {
+      buf = buf.length ? bytes(buf, piece) : piece;
+      let at = 0;
+      if (!started) {
+        if (buf.length < 13) return;
+        if (buf[0] !== 70 || buf[1] !== 76 || buf[2] !== 86) throw new Error("the add-on sent no video");
+        started = true;
+        at = 13;
+      }
+      while (buf.length - at >= 11) {
+        const size = buf[at + 1] << 16 | buf[at + 2] << 8 | buf[at + 3];
+        if (buf.length - at < size + 15) break;
+        const stamp = (buf[at + 7] << 24 | buf[at + 4] << 16 | buf[at + 5] << 8 | buf[at + 6]) >>> 0;
+        const tag = buf.subarray(at + 11, at + 11 + size), video = buf[at] === 9;
+        if (video && (tag[0] & 15) !== 7) throw new Error("the robot's video is not H.264");
+        at += size + 15;
+        if (video && tag[1] === 0) onSetup(tag.slice(5));
+        if (!video || tag[1] !== 1) continue;
+        const step = last === null ? 0 : stamp - last;
+        last = stamp;
+        // A frame goes out when the next one tells how long it lasts. Stamps that jump count as one frame.
+        if (held) {
+          held.duration = step > 0 && step < 2000 ? step : 66;
+          time += held.duration;
+          onFrame(held);
+        }
+        held = { time, duration: 66, key: tag[0] >> 4 === 1, stamp, shift: (tag[2] << 16 | tag[3] << 8 | tag[4]) << 8 >> 8, data: tag.slice(5) };
+      }
+      buf = buf.slice(at);
+    };
+  }
+
+  const MediaSourceKind = window.ManagedMediaSource || window.MediaSource; // iPhones have only the managed one
+  const LIVE_LAG = 0.5; // seconds of unplayed video at which the picture jumps to the newest frame
+  const LIVE_SILENCE = 25000; // ms without data: the add-on itself gives up after 20 s
+
+  // Plays the stream of `response` in `video` until `signal` aborts; resolves at its end, rejects on an error.
+  async function playLive(video, response, signal, stats = {}) {
+    const source = new MediaSourceKind(), url = URL.createObjectURL(source), queue = [];
+    let track = null, setup = "", n = 0, keyed = false, failed = null, timer;
+    const reader = response.body.getReader(), stop = () => reader.cancel().catch(() => {});
+    const fail = (err) => { failed ||= err; stop(); };
+    signal.addEventListener("abort", stop);
+    video.disableRemotePlayback = true;
+    video.muted = true;
+    video.src = url;
+    const onError = () => fail(new Error("the browser cannot play this video"));
+    video.addEventListener("error", onError);
+    const pump = () => {
+      if (failed || signal.aborted || !track || track.updating || source.readyState !== "open") return;
+      const ranges = track.buffered;
+      if (ranges.length) {
+        const end = ranges.end(ranges.length - 1), begin = ranges.start(ranges.length - 1), lag = end - video.currentTime;
+        if (lag > LIVE_LAG || video.currentTime < begin) video.currentTime = Math.max(begin, end - 0.1);
+        video.playbackRate = lag > 0.25 ? 1.15 : 1;
+        if (video.paused) video.play().catch(() => {});
+        if (!queue.length && video.currentTime - ranges.start(0) > 20) { track.remove(0, video.currentTime - 5); return; }
+      }
+      if (queue.length) track.appendBuffer(bytes(...queue.splice(0)));
+    };
+    try {
+      await new Promise((resolve, reject) => {
+        source.addEventListener("sourceopen", resolve, { once: true });
+        signal.addEventListener("abort", () => reject(new Error("closed")), { once: true });
+        video.addEventListener("error", () => reject(new Error("the browser cannot play this video")), { once: true });
+      });
+      const feed = flvReader((avcC) => {
+        if (setup === String(avcC)) return;
+        setup = String(avcC);
+        const type = `video/mp4; codecs="avc1.${[...avcC.subarray(1, 4)].map((b) => b.toString(16).padStart(2, "0")).join("")}"`;
+        if (!track) {
+          if (!MediaSourceKind.isTypeSupported(type)) throw new Error("the browser cannot play this video");
+          track = source.addSourceBuffer(type);
+          track.addEventListener("updateend", () => { try { pump(); } catch (err) { fail(err); } });
+        }
+        keyed = false;
+        queue.push(mp4Head(avcC));
+      }, (frame) => {
+        // How far the pictures received are ahead of the clock since the first one, in ms: it falls when they come late.
+        const now = performance.now(), lead = frame.time - (now - (stats.begun ??= now));
+        stats.first ??= frame.stamp;
+        stats.stamp = frame.stamp;
+        stats.frames = (stats.frames || 0) + 1;
+        stats.lead = lead;
+        stats.best = Math.max(stats.best ?? lead, lead);
+        keyed ||= frame.key && !!track;
+        if (keyed) queue.push(mp4Frame(n += 1, frame));
+      });
+      for (;;) {
+        timer = setTimeout(() => fail(new Error("the robot sends no video")), LIVE_SILENCE);
+        const { done, value } = await reader.read();
+        clearTimeout(timer);
+        if (failed) throw failed;
+        if (done || signal.aborted) return;
+        stats.bytes = (stats.bytes || 0) + value.length;
+        feed(value);
+        pump();
+      }
+    } finally {
+      clearTimeout(timer);
+      stop();
+      video.removeEventListener("error", onError);
+      video.removeAttribute("src");
+      video.load();
+      URL.revokeObjectURL(url);
+    }
+  }
+
   // Full deflection: mm/s and degrees/s. Below what the add-on allows (300 and 180), since the video lags.
   const DRIVE = { velocity: 250, rotation: 60, dead: 0.15, every: 300 };
 
@@ -2175,7 +2319,7 @@
 
     set hass(hass) {
       super.hass = hass;
-      if (this._video) this._video.hass = hass;
+      if (this._video && this._video.localName !== "video") this._video.hass = hass;
     }
 
     connectedCallback() {
@@ -2316,30 +2460,82 @@
       pad.addEventListener("blur", () => this._release());
     }
 
-    // --- video: Home Assistant's own camera picture, so it picks the fastest way it has (WebRTC, else HLS)
+    // --- video: straight from the add-on where that is possible, else Home Assistant's own (seconds behind)
+    _direct() { return !!(MediaSourceKind && this._hass?.user?.is_admin && this._hass.callWS); }
+
     async _videoOn() {
-      const camera = this._camera();
-      if (this._video || this._loading || !camera) return;
-      const mine = this._loading = {};
+      if (this._video || this._loading) return;
+      const mine = this._loading = new AbortController(), now = () => this._loading === mine || this._live === mine;
       this._render();
-      try {
-        const helpers = await window.loadCardHelpers();
-        const video = helpers.createCardElement({ type: "picture-entity", entity: camera, camera_view: "live", aspect_ratio: "9:5",
-          show_name: false, show_state: false, tap_action: { action: "none" }, hold_action: { action: "none" } });
-        if (this._loading !== mine) return; // left in the meantime
-        video.hass = this._hass;
-        this._video = video;
-        this.shadowRoot.querySelector(".c-live").replaceChildren(video);
-      } catch (err) {
-        this._toast(`The video did not open: ${err?.message || err}`);
+      let video = null, message = "";
+      if (this._direct() && await findEditor(this._hass)) {
+        if (!now()) return;
+        video = document.createElement("video");
+        video.playsInline = video.autoplay = video.muted = true;
+        video.addEventListener("loadeddata", () => { if (now()) { this._loading = null; this._live = mine; this._render(); } });
+        this._show(video);
+        const asked = performance.now();
+        try {
+          const res = await addonFetch(this._hass, "api/live/rt.flv", { signal: mine.signal });
+          if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `HTTP ${res.status}`);
+          await playLive(video, res, mine.signal, this._stats = { asked });
+          message = "The video ended. Start it again.";
+        } catch (err) {
+          message = `No live video: ${err?.message || err}`;
+        }
+        if (!now()) return; // closed by the user
+        this._videoOff();
+        this._toast(message);
+        return;
       }
-      if (this._loading === mine) this._loading = null;
+      try {
+        const camera = this._camera(), helpers = camera && await window.loadCardHelpers();
+        if (!now()) return;
+        if (!camera) throw new Error("set the live camera in this card's options");
+        video = helpers.createCardElement({ type: "picture-entity", entity: camera, camera_view: "live", aspect_ratio: "9:5",
+          show_name: false, show_state: false, tap_action: { action: "none" }, hold_action: { action: "none" } });
+        video.hass = this._hass;
+        this._show(video);
+        this._live = mine;
+      } catch (err) {
+        this._toast(`No live video: ${err?.message || err}`);
+      }
+      this._loading = null;
       this._render();
     }
+    _show(video) {
+      this._video = video;
+      this.shadowRoot.querySelector(".c-live").replaceChildren(video);
+    }
+    // A tap on the picture shows where its delay comes from.
+    _measure() {
+      const out = this.shadowRoot.querySelector(".c-stats");
+      clearInterval(this._measuring);
+      out.hidden = !out.hidden || !this._live;
+      if (out.hidden) return;
+      const s = (ms) => `${(ms / 1000).toFixed(1)} s`;
+      const draw = () => {
+        const video = this._video, x = this._stats;
+        if (video?.localName !== "video" || !x?.begun) { out.textContent = "Route: Home Assistant's camera (slow)"; return; }
+        const ranges = video.buffered, time = performance.now() - x.begun;
+        out.textContent = ["Route: direct from the add-on",
+          `Waiting in the card: ${ranges.length ? s((ranges.end(ranges.length - 1) - video.currentTime) * 1000) : "?"}`,
+          `Late on the way: ${s(x.best - x.lead)}`, `Backlog at the start: ${s(x.best)}`, `First picture after: ${s(x.begun - x.asked)}`,
+          `${(x.frames * 1000 / time).toFixed(1)} pictures/s, ${Math.round(x.bytes * 8 / time)} kbit/s`,
+          `Robot clock: ${x.first} → ${x.stamp} (${s(x.stamp - x.first)} in ${s(time)})`].join("\n");
+      };
+      draw();
+      this._measuring = setInterval(draw, 500);
+    }
     _videoOff() {
-      this._loading = null;
-      if (!this._video) return;
-      this._video.remove();
+      clearInterval(this._measuring);
+      const stats = this.shadowRoot?.querySelector(".c-stats");
+      if (stats) stats.hidden = true;
+      const open = this._live || this._loading;
+      this._live = this._loading = null;
+      open?.abort();
+      if (!open && !this._video) return;
+      this._video?.remove();
       this._video = null;
       this._render();
     }
@@ -2349,7 +2545,8 @@
       if (!el || el.disabled) return;
       const entity_id = this._config.entity, auto = this._id("switch", "video_fill_light_auto");
       switch (el.dataset.action) {
-        case "video": if (this._video) this._videoOff(); else this._videoOn(); break;
+        case "video": if (this._video || this._loading) this._videoOff(); else this._videoOn(); break;
+        case "measure": this._measure(); break;
         case "stop": this._release(); this._service("vacuum", "stop", { entity_id }); break;
         case "dock": this._release(); this._service("vacuum", "return_to_base", { entity_id }); break;
         case "find": this._service("vacuum", "locate", { entity_id }); break;
@@ -2374,7 +2571,7 @@
         paint(root, `${style}<ha-card>
           <div class="head"><div class="title"><span class="name"></span></div></div>
           <div class="status"><div class="big"></div><div class="sub"><span class="when"></span></div></div>
-          <div class="c-video"><div class="c-live"></div><button class="c-start" data-action="video"></button>
+          <div class="c-video"><div class="c-live" data-action="measure"></div><div class="c-stats" hidden></div><button class="c-start" data-action="video"></button>
             <button class="c-end" data-action="video" aria-label="Stop the video" title="Stop the video">${icon("close", 20)}</button></div>
           <div class="c-pad" tabindex="0" role="application" aria-label="Joystick: drag, or hold the arrow keys, to drive">
             ${["up", "right", "down", "left"].map((d) => `<span class="c-dir ${d}">${icon("chevron", 24)}</span>`).join("")}<span class="c-knob"></span></div>
@@ -2398,19 +2595,19 @@
       q(".big").textContent = blocked ? pretty(vac.state) : "Ready to drive";
       q(".when").textContent = [blocked || "Let go of the joystick to stop", usable(battery) ? `${battery.state}%` : ""].filter(Boolean).join(" · ");
       q(".c-pad").setAttribute("aria-disabled", String(!!blocked));
-      const why = !camera ? "Set the live camera in this card's options" : !cam ? `Camera not found: ${camera}` : "";
+      const why = this._direct() ? "" : !camera ? "Set the live camera in this card's options" : !cam ? `Camera not found: ${camera}` : "";
       const start = q(".c-start"), text = why || (this._loading ? "Opening…" : "Start video");
-      start.hidden = !!this._video;
+      start.hidden = !!this._live;
       start.disabled = !!why || !!this._loading;
       if (start.dataset.text !== text) {
         start.dataset.text = text;
         start.innerHTML = `${this._loading ? SPINNER : icon(why ? "alert" : "play", 28)}<span>${esc(text)}</span>`;
       }
-      q(".c-end").hidden = !this._video;
+      q(".c-end").hidden = !this._live && !this._loading;
       q('[data-action="stop"]').disabled = q('[data-action="find"]').disabled = vac.state === "unavailable";
       q('[data-action="dock"]').disabled = ["docked", "returning", "unavailable"].includes(vac.state);
       const auto = this._st(this._id("switch", "video_fill_light_auto")), level = this._st(this._id("number", "video_fill_light"));
-      q(".c-light").hidden = !this._video || !usable(auto); // the robot has the light only during live video
+      q(".c-light").hidden = !this._live || !usable(auto); // the robot has the light only during live video
       q(".c-light .switch").classList.toggle("on", auto?.state === "on");
       q(".c-light .switch").setAttribute("aria-checked", String(auto?.state === "on"));
       q(".c-light label").hidden = !usable(level);
@@ -2423,6 +2620,9 @@
     [hidden] { display: none !important; }
     .c-video { position: relative; margin-top: 18px; aspect-ratio: 9 / 5; border-radius: 16px; overflow: hidden; background: #16181b; color: #fff; }
     .c-live { position: absolute; inset: 0; --ha-card-border-radius: 0; --ha-card-border-width: 0; --ha-card-box-shadow: none; --ha-card-background: transparent; }
+    .c-live video { display: block; width: 100%; height: 100%; object-fit: contain; }
+    .c-stats { position: absolute; left: 8px; top: 8px; padding: 8px 10px; border-radius: 10px; white-space: pre-line; font-size: 12px; line-height: 1.45;
+               color: #fff; background: rgba(0,0,0,.65); pointer-events: none; font-variant-numeric: tabular-nums; }
     .c-start { all: unset; box-sizing: border-box; position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
                padding: 16px; text-align: center; cursor: pointer; font-size: 15px; font-weight: 500; }
     .c-start:disabled { cursor: default; opacity: .75; }

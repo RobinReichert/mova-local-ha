@@ -142,14 +142,14 @@ entity: vacuum.mova_v50_ultra
 camera: camera.mova_camera
 ```
 
-- **Video:** press "Start video"; the robot films only while the video is open. It closes when you switch to another page, scroll the video out of view, or leave the browser tab. The picture is Home Assistant's own, so its delay depends on how Home Assistant streams the camera.
+- **Video:** press "Start video"; the robot films only while the video is open. It closes when you switch to another page, scroll the video out of view, or leave the browser tab. For administrators the card takes the video straight from the add-on, through Home Assistant's own access to add-ons, and plays each frame as it arrives; after a stall it jumps to the newest one. Other users get Home Assistant's camera picture, which runs some seconds behind: too late to steer by. The same goes for a browser that cannot play the direct video. Tap the picture to see which way it comes and where its delay arises.
 - **Joystick:** drag to drive, or hold the arrow keys when it has the focus. The further you drag, the faster it goes, up to 250 mm/s and 60°/s. Letting go stops the robot. When the card falls silent, for example because the connection is lost, the add-on stops the robot after 2.5 seconds.
 - **Stop, Dock, Find:** stop the robot (this also ends a paused clean), send it to the dock, or let it say where it is.
 - **Camera light:** automatic, or a brightness; shown only while the video runs.
 
 Driving is off while the robot cleans, returns, reports an error or is offline, and while the station washes or dries the mop. The card says why.
 
-`camera` is a Generic Camera with the stream source `http://127.0.0.1:8099/api/live/rt.flv` (real-time video must be set up, see [VIDEO.md](VIDEO.md)). Without the option the card takes your generic camera if there is only one, or only one with "mova" in its name. Other options: `entity` (required), `prefix` and `title` (default "Control"). Use add-on 0.3.26 or later: earlier versions could drop a stop that came within a second of the last one, so the card sends it again after 1.1 seconds.
+`camera` is needed only for users who are not administrators. It is a Generic Camera with the stream source `http://127.0.0.1:8099/api/live/rt.flv` (real-time video must be set up, see [VIDEO.md](VIDEO.md)). Without the option the card takes your generic camera if there is only one, or only one with "mova" in its name. Other options: `entity` (required), `prefix` and `title` (default "Control"). Use add-on 0.3.26 or later: earlier versions could drop a stop that came within a second of the last one, so the card sends it again after 1.1 seconds.
 
 ## Overview card
 

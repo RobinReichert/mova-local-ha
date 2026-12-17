@@ -144,6 +144,7 @@ let SCHEDULES = [
 // The add-on's schedule endpoints, with its checks left out; "03:33" is refused to show an error.
 const realFetch = window.fetch;
 window.fetch = async (url, init) => {
+  if (String(url).endsWith("/api/live/rt.flv")) return liveStream(init?.signal);
   if (!String(url).includes("/api/extras/")) return realFetch(url, init);
   const body = JSON.parse(init.body), name = String(url).split("/").pop();
   lines.unshift(`${new Date().toLocaleTimeString()}  POST ${name} ${init.body}`);
@@ -174,6 +175,56 @@ window.loadCardHelpers = async () => ({ createCardElement: (config) => {
   el.textContent = `Live: ${config.entity}`;
   return el;
 } });
+
+// Stands in for the add-on's live video: frames drawn and encoded here, as FLV. The bar code at the top holds the frame's
+// number, so a test can read from the picture how far behind it is (window.liveFrame is the newest one).
+async function liveStream(signal) {
+  await new Promise((r) => setTimeout(r, 1500));
+  if (!window.VideoEncoder) return new Response(JSON.stringify({ error: "this browser cannot make the demo video" }), { status: 502 });
+  const canvas = new OffscreenCanvas(864, 480), g = canvas.getContext("2d");
+  const tag = (time, body) => {
+    const size = body.length, t = new Uint8Array(size + 15);
+    t.set([9, size >> 16, size >> 8 & 255, size & 255, time >> 16 & 255, time >> 8 & 255, time & 255, time >> 24]);
+    t.set(body, 11);
+    new DataView(t.buffer).setUint32(size + 11, size + 11);
+    return t;
+  };
+  let timer, encoder;
+  const stop = () => { clearInterval(timer); if (encoder.state !== "closed") encoder.close(); };
+  return new Response(new ReadableStream({
+    start(out) {
+      const begun = performance.now();
+      out.enqueue(Uint8Array.from([70, 76, 86, 1, 1, 0, 0, 0, 9, 0, 0, 0, 0]));
+      encoder = new VideoEncoder({
+        error: (e) => out.error(e),
+        output: (chunk, meta) => {
+          const time = Math.round(chunk.timestamp / 1000), data = new Uint8Array(chunk.byteLength);
+          chunk.copyTo(data);
+          if (meta?.decoderConfig?.description) out.enqueue(tag(time, Uint8Array.from([0x17, 0, 0, 0, 0, ...new Uint8Array(meta.decoderConfig.description)])));
+          const body = new Uint8Array(data.length + 5);
+          body.set([chunk.type === "key" ? 0x17 : 0x27, 1]);
+          body.set(data, 5);
+          out.enqueue(tag(time, body));
+        },
+      });
+      encoder.configure({ codec: "avc1.42001f", width: 864, height: 480, bitrate: 1500000, framerate: 15, latencyMode: "realtime", avc: { format: "avc" } });
+      let n = 0;
+      timer = setInterval(() => {
+        n += 1;
+        window.liveFrame = n;
+        g.fillStyle = "#59636e"; g.fillRect(0, 0, 864, 260);
+        g.fillStyle = "#8a7560"; g.fillRect(0, 260, 864, 220);
+        g.fillStyle = "#e8e2d8"; g.fillRect((n * 12) % 964 - 100, 220, 100, 100);
+        for (let b = 0; b < 12; b++) { g.fillStyle = n >> b & 1 ? "#fff" : "#000"; g.fillRect(b * 72, 0, 72, 40); }
+        const frame = new VideoFrame(canvas, { timestamp: Math.round((performance.now() - begun) * 1000) });
+        encoder.encode(frame, { keyFrame: n % 30 === 1 });
+        frame.close();
+      }, 1000 / 15);
+      signal?.addEventListener("abort", () => { stop(); try { out.error(new DOMException("closed", "AbortError")); } catch { /* ended */ } });
+    },
+    cancel: stop,
+  }), { headers: { "Content-Type": "video/x-flv" } });
+}
 
 const SCENARIOS = {
   "Docked": (s) => s,
