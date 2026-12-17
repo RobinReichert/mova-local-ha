@@ -2,6 +2,12 @@
 
 Earlier versions, from 0.1.6 (public on 5 December 2026), are in the git history.
 
+## 0.3.26
+
+Remote control: letting go twice within a second now stops the robot both times. Before, the second stop was dropped as a repeat of the first, and the safety stop after 2.5 seconds was cancelled with it.
+
+New control card, `custom:mova-control-card`, in the same file as the other cards: live video, a joystick, stop, return to dock, find, and the camera light. The swipe card has it as a fifth page.
+
 ## 0.3.25
 
 The add-on keeps the track of every clean. When the robot reports a clean, the path collected so far is stored with it (the newest 20) and published as `path` and `map_id` in that clean's record of `sensor.<P>_cleaning_history`. The history card draws it on the map when you tap a clean. The settings the clean ran with (mode, suction, mop wetness and temperature, route, or the CleanGenius level) are kept too, as `settings`. Cleans from before this version have neither.
@@ -18,13 +24,15 @@ New overview card, `custom:mova-overview-card`: cleaning above station with the 
 
 The cards react at once to a press: the button spins and the status says "Starting…" until the robot confirms, and settings show the new choice right away.
 
-The cleaning card has a map button above the map that opens the add-on's map editor over the dashboard (admin users).
+The settings card has an "Edit the map" button that opens the add-on's map editor over the dashboard (admin users).
 
 During a job the cleaning card highlights the rooms of the job until it is done, not the room the robot is in, and no longer names rooms the robot only crosses. The robot stays on the map while docked.
 
 The cleaning card no longer offers a new clean while the robot drives home; on a return in the middle of a job it keeps Pause and Stop.
 
-New swipe card, `custom:mova-swipe-card`: cleaning, station and history in one frame, switched by swiping or with buttons. `cards` sets which ones and in what order.
+New swipe card, `custom:mova-swipe-card`: cleaning, station, history and settings in one frame, switched by swiping or with buttons. `cards` sets which ones and in what order.
+
+New settings card, `custom:mova-settings-card`: add, edit, switch and delete scheduled cleans, each room with its own or the schedule's default settings (admin users), and change the robot's settings, such as do not disturb, carpets, mop washing, drying and volume.
 
 ## 0.3.24
 

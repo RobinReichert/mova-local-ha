@@ -27,6 +27,8 @@
   <div class="card"><mova-vacuum-card id="card"></mova-vacuum-card></div>
   <div class="card"><mova-station-card id="station"></mova-station-card></div>
   <div class="card"><mova-history-card id="history"></mova-history-card></div>
+  <div class="card"><mova-settings-card id="settings"></mova-settings-card></div>
+  <div class="card"><mova-control-card id="control"></mova-control-card></div>
   <div style="width:100%"><mova-overview-card id="overview"></mova-overview-card></div>
   <div id="log">Service calls appear here.</div>
 </div>
@@ -35,9 +37,11 @@
 customElements.define("ha-card", class extends HTMLElement {
   constructor() {
     super();
-    this.attachShadow({ mode: "open" }).innerHTML = `<style>:host { display: block; position: relative; box-sizing: border-box;
+    const root = this.attachShadow({ mode: "open" });
+    // Like the real one, it draws itself a moment after it is added; until then its content takes no space.
+    Promise.resolve().then(() => { root.innerHTML = `<style>:host { display: block; position: relative; box-sizing: border-box;
       background: var(--ha-card-background, var(--card-background-color)); border-radius: var(--ha-card-border-radius, 12px);
-      box-shadow: var(--ha-card-box-shadow, none); border: var(--ha-card-border-width, 1px) solid var(--divider-color, rgba(128,128,128,.3)); }</style><slot></slot>`;
+      box-shadow: var(--ha-card-box-shadow, none); border: var(--ha-card-border-width, 1px) solid var(--divider-color, rgba(128,128,128,.3)); }</style><slot></slot>`; });
   }
 });
 </script>
@@ -84,6 +88,9 @@ function base() {
   put(`select.${P}_cleaning_mode`, "sweeping_and_mopping", { options: ["sweeping", "mopping", "sweeping_and_mopping", "mopping_after_sweeping"] });
   put(`select.${P}_suction_level`, "standard", { options: ["quiet", "standard", "strong", "turbo"] });
   put(`select.${P}_mop_pad_humidity`, "moist", { options: ["slightly_dry", "moist", "wet"] });
+  put("camera.mova_camera", "idle", { friendly_name: "Mova Camera" });
+  put(`switch.${P}_video_fill_light_auto`, "off");
+  put(`number.${P}_video_fill_light`, "60", { min: 40, max: 100, step: 1 });
   put(`select.${P}_cleaning_route`, "standard", { options: ["quick", "standard"] });
   put(`select.${P}_mop_temperature`, "normal", { options: ["normal", "warm"] });
   put(`camera.${P}_map`, "idle", { entity_picture: "demo-map.svg", updated_at: ago(600), rooms: ROOMS, calibration_points: CALIBRATION,
@@ -96,6 +103,18 @@ function base() {
     put(`sensor.${P}_${k}`, v, {});
   }
   for (const k of ["self_clean", "manual_drying", "start_auto_empty"]) put(`button.${P}_${k}`, "unknown", {});
+  // settings
+  for (const [k, on] of Object.entries({ dnd: 1, dnd_disable_resume_cleaning: 1, dnd_disable_auto_empty: 1, dnd_reduce_volume: 0, resume_cleaning: 1, customized_cleaning: 0,
+    max_suction_power: 0, side_reach: 1, mop_extend: 1, carpet_boost: 1, clean_carpets_first: 0, obstacle_avoidance: 1, ai_obstacle_detection: 1, stain_avoidance: 0,
+    self_clean_enabled: 1, smart_mop_washing: 0, auto_add_detergent: 1, auto_drying: 1, silent_drying: 0, off_peak_charging: 0, voice_assistant: 0, child_lock: 0 })) put(`switch.${P}_${k}`, on ? "on" : "off");
+  for (const [k, [v, options]] of Object.entries({ carpet_cleaning: ["adaptation", ["avoidance", "adaptation", "remove_mop", "cross", "ignore"]], self_clean_frequency: ["by_area", ["by_area", "by_time", "by_room", "intelligent"]],
+    washing_mode: ["standard", ["light", "standard", "deep"]], water_temperature: ["warm", ["normal", "mild", "warm", "hot"]], drying_time: ["3h", ["1h", "2h", "3h", "4h"]],
+    auto_empty_mode: ["intelligent", ["off", "standard", "intelligent", "low_frequency", "high_frequency"]], battery_charge_level: ["100%", ["80%", "90%", "100%"]] })) put(`select.${P}_${k}`, v, { options });
+  put(`number.${P}_volume`, "60", { min: 0, max: 100, step: 1, unit_of_measurement: "%" });
+  put(`number.${P}_self_clean_area`, "20", { min: 10, max: 35, step: 1, unit_of_measurement: "m²" });
+  put(`number.${P}_self_clean_time`, "unavailable", { min: 10, max: 50, step: 5, unit_of_measurement: "min" });
+  for (const [k, v] of Object.entries({ dnd_start: "22:00", dnd_end: "08:00", off_peak_charging_start: "23:00", off_peak_charging_end: "06:00" })) put(`text.${P}_${k}`, v);
+  put(`sensor.${P}_schedules`, String(SCHEDULES.length), { schedules: SCHEDULES });
   // history: [days ago, hour, minutes, m², extra fields]
   const records = {};
   for (const [days, hour, min, area, extra] of [[0, 9, 42, 38, { map_id: 1, path: PATH, settings: { cleaning_mode: "sweeping_and_mopping",
@@ -113,6 +132,48 @@ function base() {
   put(`sensor.${P}_total_cleaning_time`, "5390", { unit_of_measurement: "min" });
   return s;
 }
+
+// The robot's schedules as the add-on decodes them (docs/EXTRAS.md §3.4).
+const room = (id, extra) => ({ room: id, times: 1, route: "Standard", suction: "Standard", clean_type: "vacuum_and_mop", mop_effect: 3, water: 16, mop_temp: 0, ...extra });
+let SCHEDULES = [
+  { id: 1, enabled: true, enable: 1, time: "08:30", days: [1, 2, 3, 4, 5], once: false, map_id: 0, type: "whole-house",
+    settings: { suction: "Standard", route: "Standard", clean_type: "vacuum_and_mop", times: 1, water: 16, mop_effect: 3, mop_temp: 0 } },
+  { id: 2, enabled: false, enable: 0, time: "19:00", days: [0, 6], once: false, map_id: 1, type: "rooms", settings: { rooms: [room(2), room(4, { suction: "Max", times: 2 })] } },
+  { id: 3, enabled: true, enable: 1, time: "11:15", days: [3], once: false, map_id: 1, type: "cleangenius", settings: { turbidity: 1, smart_clean_mode: 2, rooms: [] } },
+];
+// The add-on's schedule endpoints, with its checks left out; "03:33" is refused to show an error.
+const realFetch = window.fetch;
+window.fetch = async (url, init) => {
+  if (!String(url).includes("/api/extras/")) return realFetch(url, init);
+  const body = JSON.parse(init.body), name = String(url).split("/").pop();
+  lines.unshift(`${new Date().toLocaleTimeString()}  POST ${name} ${init.body}`);
+  log.textContent = lines.slice(0, 40).join("\n");
+  await new Promise((r) => setTimeout(r, 1200));
+  if (body.time === "03:33") return new Response(JSON.stringify({ ok: false, error: "no reply from the robot" }), { status: 504 });
+  const names = { suction: ["Quiet", "Standard", "Turbo", "Max"], route: ["", "Standard", "Intensive", "Deep", "Quick"],
+    house: ["", "vacuum", "vacuum_and_mop", "mop", "mop_after_vacuum"], rooms: ["vacuum", "mop", "vacuum_and_mop", "mop_after_vacuum"] };
+  const read = (s) => ({ ...s, suction: names.suction[s.suction], route: names.route[s.route], clean_type: names[body.kind][s.clean_type] });
+  if (name === "schedule_delete") SCHEDULES = SCHEDULES.filter((p) => p.id !== body.id);
+  else if (name === "schedule_enable") SCHEDULES = SCHEDULES.map((p) => (p.id === body.id ? { ...p, enabled: body.enabled, enable: Number(body.enabled) } : p));
+  else {
+    const id = body.id ?? Math.max(0, ...SCHEDULES.map((p) => p.id)) + 1;
+    SCHEDULES = [...SCHEDULES.filter((p) => p.id !== id), { id, enabled: body.enabled, enable: Number(body.enabled), time: body.time, days: body.days, once: !body.days.length,
+      type: body.kind === "house" ? "whole-house" : "rooms", settings: body.kind === "house" ? read(body) : { rooms: body.rooms.map(read) } }];
+  }
+  setTimeout(() => { states = { ...states, [`sensor.${P}_schedules`]: { ...states[`sensor.${P}_schedules`], state: String(SCHEDULES.length), attributes: { schedules: SCHEDULES } } }; push(); }, 600);
+  return new Response(JSON.stringify({ ok: true }));
+};
+// A data: page (the bundled preview) has no cookies; the real page sets the ingress cookie here.
+try { document.cookie; } catch (_) { Object.defineProperty(document, "cookie", { get: () => "", set() {} }); }
+
+// Stands in for HA's camera picture.
+window.loadCardHelpers = async () => ({ createCardElement: (config) => {
+  const el = document.createElement("div");
+  el.className = "fake-video";
+  el.style.cssText = "width:100%;height:100%;display:grid;place-items:center;color:#fff;background:linear-gradient(#59636e 55%, #8a7560 55%)";
+  el.textContent = `Live: ${config.entity}`;
+  return el;
+} });
 
 const SCENARIOS = {
   "Docked": (s) => s,
@@ -201,9 +262,9 @@ let lines = [];
 
 const station = document.getElementById("station");
 function push() {
-  document.getElementById("swipe").hass = document.getElementById("overview").hass = document.getElementById("history").hass = station.hass = card.hass = {
-    states, entities: { [`vacuum.${P}`]: { area_id: "hallway" } }, areas: { hallway: { name: "Hallway" } }, devices: {},
-    user: { is_admin: true },
+  document.getElementById("control").hass = document.getElementById("settings").hass = document.getElementById("swipe").hass = document.getElementById("overview").hass = document.getElementById("history").hass = station.hass = card.hass = {
+    states, entities: { [`vacuum.${P}`]: { area_id: "hallway" }, "camera.mova_camera": { entity_id: "camera.mova_camera", platform: "generic" } }, areas: { hallway: { name: "Hallway" } }, devices: {},
+    user: { is_admin: !new URLSearchParams(location.search).get("user") }, themes: { darkMode: document.body.classList.contains("dark") },
     callWS: (msg) => { // the Supervisor, for the map editor button
       lines.unshift(`${new Date().toLocaleTimeString()}  ${msg.method} ${msg.endpoint}`);
       log.textContent = lines.slice(0, 40).join("\n");
@@ -218,6 +279,11 @@ function push() {
       if (domain === "select" && service === "select_option" && states[data.entity_id]) {
         setTimeout(() => { states = { ...states, [data.entity_id]: { ...states[data.entity_id], state: data.option } }; push(); }, 1500);
       }
+      const set = { turn_on: "on", turn_off: "off", set_value: String(data.value) }[service];
+      if (["switch", "number", "text"].includes(domain) && set !== undefined) {
+        setTimeout(() => { states = { ...states, [data.entity_id]: { ...states[data.entity_id], state: set } }; push(); }, 1500);
+      }
+      if (data.command === "remote_control_move_step") return Promise.resolve();
       const next = { start: "Cleaning", send_command: "Cleaning", pause: "Paused", stop: "Docked", return_to_base: "Docked" }[service];
       if (domain === "vacuum" && next) later(4000, () => { states = SCENARIOS[next](base()); });
       if (domain === "button" && data.entity_id.endsWith("manual_drying")) later(3000, () => { states = SCENARIOS["Station drying"](base()); });
@@ -240,11 +306,13 @@ for (const name of Object.keys(SCENARIOS)) {
 }
 const theme = document.createElement("button");
 theme.textContent = "Light / dark";
-theme.onclick = () => { document.body.classList.toggle("dark"); document.body.classList.toggle("light"); };
+theme.onclick = () => { document.body.classList.toggle("dark"); document.body.classList.toggle("light"); push(); };
 bar.append(theme);
 
 card.setConfig({ type: "custom:mova-vacuum-card", entity: `vacuum.${P}` });
 document.getElementById("swipe").setConfig({ type: "custom:mova-swipe-card", entity: `vacuum.${P}` });
+document.getElementById("control").setConfig({ type: "custom:mova-control-card", entity: `vacuum.${P}` });
+document.getElementById("settings").setConfig({ type: "custom:mova-settings-card", entity: `vacuum.${P}` });
 document.getElementById("overview").setConfig({ type: "custom:mova-overview-card", entity: `vacuum.${P}` });
 document.getElementById("history").setConfig({ type: "custom:mova-history-card", entity: `vacuum.${P}` });
 station.setConfig({ type: "custom:mova-station-card", entity: `vacuum.${P}` });

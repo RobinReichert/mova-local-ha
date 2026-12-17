@@ -71,10 +71,6 @@ Rooms keep the add-on's colours, toned down to light see-through tints over the 
 
 While a job runs, the card draws the robot's track over the map and highlights the rooms of the job, done ones included, until it is finished; rooms the robot only crosses are not highlighted. A dot shows where the robot is, also on its dock. The track goes away when the job is done; the history card has the tracks of past cleans. The track needs add-on 0.3.21 or later.
 
-## Map editor
-
-The map button above the map opens the add-on's map editor over the dashboard, without going through the setup page. It shows for admin users only, because Home Assistant gives only them access to add-ons, and only when the card shows the map.
-
 ## On the way back
 
 While the robot drives home after a job, the card offers only Stop; a new clean can be started once it is on the dock. When it returns in the middle of a job, for example to wash the mop, Pause and Stop stay.
@@ -115,7 +111,45 @@ entity: vacuum.mova_v50_ultra
 
 The add-on publishes the newest 20 cleans it has received from the robot, so cleans from before the add-on was installed are only in the totals. Tracks and settings need add-on 0.3.25 or later and are kept for cleans that end after that update. They are drawn on the current map; a clean on another map shows no track.
 
-Options: `entity` (required), `prefix`, `title` (default "History") and `fill` (default `false`; `true` makes the card as tall as its neighbour in a horizontal stack, with all cleans in a scrolling list). Entities used: `sensor.<P>_cleaning_history`, `_cleaning_count`, `_total_cleaned_area`, `_total_cleaning_time`, and `camera.<P>_map` for the room names.
+Options: `entity` (required), `prefix`, `title` (default "History") and `fill` (default `false`; `true` makes the card as tall as its neighbour in a horizontal stack, with all cleans listed and the whole content scrolling). Entities used: `sensor.<P>_cleaning_history`, `_cleaning_count`, `_total_cleaned_area`, `_total_cleaning_time`, and `camera.<P>_map` for the room names.
+
+## Settings card
+
+A card in the same file for the scheduled cleans and the robot's own settings:
+
+```yaml
+type: custom:mova-settings-card
+entity: vacuum.mova_v50_ultra
+```
+
+- **Next clean:** time and day of the next schedule that is on.
+- **Schedules:** each with its time, days and what it cleans, and a switch. Tap one to edit or delete it, or add a new one: start time, days (none: it runs once), and rooms or the whole home. The room list starts empty and only the rooms you add are cleaned. Each uses the schedule's default settings or its own: vacuum/mop, suction, mop wetness, route and passes. The robot stores settings for every room and no default, so when you open a schedule again, the settings most of its rooms share show as the default. CleanGenius, zone and shortcut schedules can be switched and deleted, but not edited. The robot holds up to 10.
+- **Robot:** do not disturb, cleaning, carpets, obstacles, mop washing, drying, bin emptying, charging, and sound and lights. Only settings your robot has, and that can be changed right now, are listed.
+
+The card reads the schedules from `sensor.<P>_schedules` and changes them through the add-on (`/api/extras/schedule`, `schedule_enable`, `schedule_delete`), over Home Assistant's ingress. That works for admin users only, with MOVA Local running as an add-on; everyone else sees the schedules without being able to change them. The robot's settings are normal entities (`switch`, `select`, `number`, `text`) and work for every user. Cruise schedules are on the add-on's map page.
+
+Options: `entity` (required), `prefix`, `title` (default "Settings") and `fill`, as for the history card.
+
+**Edit the map** opens the add-on's map editor over the dashboard, without going through the setup page. It shows for admin users only, because Home Assistant gives only them access to add-ons.
+
+## Control card
+
+Live video and a joystick, in the same file:
+
+```yaml
+type: custom:mova-control-card
+entity: vacuum.mova_v50_ultra
+camera: camera.mova_camera
+```
+
+- **Video:** press "Start video"; the robot films only while the video is open. It closes when you switch to another page, scroll the video out of view, or leave the browser tab. The picture is Home Assistant's own, so its delay depends on how Home Assistant streams the camera.
+- **Joystick:** drag to drive, or hold the arrow keys when it has the focus. The further you drag, the faster it goes, up to 250 mm/s and 60°/s. Letting go stops the robot. When the card falls silent, for example because the connection is lost, the add-on stops the robot after 2.5 seconds.
+- **Stop, Dock, Find:** stop the robot (this also ends a paused clean), send it to the dock, or let it say where it is.
+- **Camera light:** automatic, or a brightness; shown only while the video runs.
+
+Driving is off while the robot cleans, returns, reports an error or is offline, and while the station washes or dries the mop. The card says why.
+
+`camera` is a Generic Camera with the stream source `http://127.0.0.1:8099/api/live/rt.flv` (real-time video must be set up, see [VIDEO.md](VIDEO.md)). Without the option the card takes your generic camera if there is only one, or only one with "mova" in its name. Other options: `entity` (required), `prefix` and `title` (default "Control"). Use add-on 0.3.26 or later: earlier versions could drop a stop that came within a second of the last one, so the card sends it again after 1.1 seconds.
 
 ## Overview card
 
@@ -126,7 +160,7 @@ type: custom:mova-overview-card
 entity: vacuum.mova_v50_ultra
 ```
 
-Cleaning stands above station on the left; the history is on the right, exactly as tall as the two together, and its list scrolls. Below 700 px, as on a phone, all three stack. In a sections dashboard give the section a width of two or more columns, since a normal section is narrower than 700 px. Options: `entity` (required), `prefix` and `show_map`.
+Cleaning stands above station on the left; the history is on the right, exactly as tall as the two together, and its content scrolls. Below 700 px, as on a phone, all three stack. In a sections dashboard give the section a width of two or more columns, since a normal section is narrower than 700 px. Options: `entity` (required), `prefix` and `show_map`.
 
 ## Swipe card
 
@@ -139,9 +173,11 @@ cards:
   - cleaning
   - station
   - history
+  - settings
+  - control
 ```
 
-`cards` picks which cards are in it and their order; without it, all three. The first one shows when the dashboard opens. With a single card there are no buttons. All pages are as tall as the tallest, so the dashboard does not jump when you switch, and the history's list scrolls. Other options: `entity` (required), `prefix` and `show_map`. The entity and the cards can also be set in Home Assistant's visual card editor.
+`cards` picks which cards are in it and their order; without it, all five. The first one shows when the dashboard opens. With a single card there are no buttons. All pages are as tall as the tallest, so the dashboard does not jump when you switch, and the history scrolls. Other options: `entity` (required), `prefix`, `camera` (for the control page) and `show_map`. The entity and the cards can also be set in Home Assistant's visual card editor.
 
 ## Demo
 

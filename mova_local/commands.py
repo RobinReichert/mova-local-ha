@@ -296,6 +296,7 @@ class Commands:
         self._last_step = now
         if velocity or rotation:
             self._last_move = now
+            self._never_dropped.pop("remote_stop", None)  # the stop after this move is a new one, never coalesced
             self._arm()
         value = '{"spdv":%d,"spdw":%d,"audio":"%s","random":%d}' % (velocity, rotation, audio, randrange(65535))
         return set_prop(REMOTE, value)

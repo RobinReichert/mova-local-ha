@@ -36,6 +36,12 @@
     close: '<path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
     battery: '<rect x="8" y="4" width="8" height="17" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="10" y="2.5" width="4" height="2" rx=".5" fill="currentColor"/>',
     chevron: '<path d="m7 10 5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    moon: '<path d="M15.5 16.5A6 6 0 0 1 10 6.2a6.5 6.5 0 1 0 7.8 7.8 6 6 0 0 1-2.3 2.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
+    speaker: '<path d="M4.5 9.5h3.5L12.5 6v12L8 14.5H4.5zM15.5 9.5a3.5 3.5 0 0 1 0 5M17.8 7a7 7 0 0 1 0 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+    carpet: '<path d="M6 5h12v14H6zM9 8.5h6v7H9zM8 5V3M12 5V3M16 5V3M8 21v-2M12 21v-2M16 21v-2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+    plus: '<path d="M12 5.5v13M5.5 12h13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    trash: '<path d="M5 7h14M9.5 7V4.5h5V7M7 7l1 12.5h8L17 7M10.5 10.5v5.5M13.5 10.5v5.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+    joystick: '<circle cx="12" cy="7" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 10.2V15M5 19.5v-2A2.5 2.5 0 0 1 7.5 15h9a2.5 2.5 0 0 1 2.5 2.5v2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>',
     editmap: '<path d="M11 18.2 9 17.5l-5 2v-13l5-2 6 2 5-2V10M9 4.5v13M15 6.5V11" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="m13.5 20 .6-2.8 4.6-4.6 2.2 2.2-4.6 4.6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>',
     robot: '<circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="13.5" r="2.3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M5.6 8.2h12.8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
     sparkle: '<path d="M10.5 5c.8 4.2 2.3 5.7 6.5 6.5-4.2.8-5.7 2.3-6.5 6.5-.8-4.2-2.3-5.7-6.5-6.5 4.2-.8 5.7-2.3 6.5-6.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M18 4v4M16 6h4M18.5 16.5v3M17 18h3" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>',
@@ -276,6 +282,20 @@
     window.addEventListener("popstate", close);
     document.body.append(dialog);
     dialog.showModal();
+  }
+
+  // Redraws a card but keeps its <ha-card>: a new one shows its content only a moment later, so until then nothing has
+  // a height, and scroll positions (the card's and the page's) would be lost.
+  function paint(root, html) {
+    const next = document.createElement("template");
+    next.innerHTML = html;
+    const frame = [...root.children].find((el) => el.localName === "ha-card"), fresh = next.content.querySelector("ha-card");
+    if (!frame) { root.replaceChildren(next.content); return; }
+    const nodes = [...next.content.childNodes], at = nodes.indexOf(fresh);
+    for (const node of [...root.childNodes]) if (node !== frame) node.remove();
+    frame.replaceChildren(...fresh.childNodes);
+    frame.before(...nodes.slice(0, at));
+    frame.after(...nodes.slice(at + 1));
   }
 
   class MovaVacuumCard extends HTMLElement {
@@ -650,14 +670,6 @@
         case "select":
           this._select(el.dataset.key, el.dataset.option);
           break;
-        case "editor":
-          if (this._opening) break;
-          this._opening = true;
-          this._render();
-          openEditor(this._hass).catch((err) => this.dispatchEvent(new CustomEvent("hass-notification", {
-            bubbles: true, composed: true, detail: { message: `The map editor did not open: ${err?.message || err}` },
-          }))).finally(() => { this._opening = false; this._render(); });
-          break;
         case "more-info":
           this.dispatchEvent(new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: entity_id } }));
           break;
@@ -670,20 +682,20 @@
       if (!this.shadowRoot || !this._config) return;
       const hass = this._hass;
       if (!hass) {
-        this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card><div class="pad">Loading…</div></ha-card>`;
+        paint(this.shadowRoot, `<style>${STYLE}</style><ha-card><div class="pad">Loading…</div></ha-card>`);
         return;
       }
       const vac = this._st(this._config.entity);
       if (!vac) {
-        this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card><div class="pad warn">Entity not found: ${esc(this._config.entity)}</div></ha-card>`;
+        paint(this.shadowRoot, `<style>${STYLE}</style><ha-card><div class="pad warn">Entity not found: ${esc(this._config.entity)}</div></ha-card>`);
         return;
       }
-      this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card>
+      paint(this.shadowRoot, `<style>${STYLE}</style><ha-card>
         ${this._header(vac)}
         ${this._hero(vac)}
         ${this._actions(vac)}
       </ha-card>
-      ${this._modalHtml(vac)}`;
+      ${this._modalHtml(vac)}`);
       this._decorateMap(vac);
     }
 
@@ -731,13 +743,7 @@
       if (this._config.show_map && usable(map) && map.attributes.entity_picture) {
         const src = mapSrc(map);
         const smooth = this._smooth?.src === src && this._smooth.url; // already smoothed: no flash of the square map
-        if (this._editor === undefined && this._hass.user?.is_admin && this._hass.callWS) {
-          this._editor = null; // asking
-          findEditor(this._hass).then((slug) => { this._editor = slug; if (slug) this._render(); });
-        }
-        const tools = this._editor ? `<div class="maptools"><button class="maptool" data-action="editor" title="Edit the map"
-            aria-label="Edit the map">${this._opening ? SPINNER : icon("editmap", 22)}</button></div>` : "";
-        return `<div class="hero map">${tools}<div class="map-wrap" data-action="map">
+        return `<div class="hero map"><div class="map-wrap" data-action="map">
             <img id="mapimg" src="${esc(smooth || src)}" ${smooth ? `data-orig="${esc(src)}"` : ""} alt="Floor plan"><div class="hl"></div><div class="pick"></div><svg class="trail" aria-hidden="true"></svg><div class="labels"></div></div>${badge}</div>`;
       }
       return `<div class="hero">${ROBOT_SVG}${badge}</div>`;
@@ -973,11 +979,6 @@
     .labels .bot { position: absolute; box-sizing: border-box; width: 14px; height: 14px; border-radius: 50%; transform: translate(-50%, -50%);
                    background: var(--primary-color, #03a9f4); border: 2.5px solid var(--card-background-color, #fff); box-shadow: 0 1px 3px rgba(0,0,0,.35); }
     .hero.map { flex-direction: column; align-items: center; }
-    .maptools { align-self: stretch; display: flex; justify-content: flex-end; margin: -10px 0 6px; }
-    .maptool { all: unset; cursor: pointer; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; line-height: 0;
-               color: var(--mvc-muted); background: var(--mvc-btn-bg); }
-    .maptool:hover { color: var(--mvc-fg); }
-    .maptool:focus-visible { outline: 2px solid var(--mvc-accent); }
     .badge { position: absolute; bottom: 6px; left: 50%; transform: translateX(-50%); padding: 4px 12px; border-radius: 999px;
              background: var(--card-background-color, #fff); box-shadow: 0 1px 4px rgba(0,0,0,.15); font-size: 14px; font-weight: 500; white-space: nowrap; }
     .actions, .sheet-buttons { display: flex; gap: 12px; margin-top: 20px; }
@@ -1216,12 +1217,12 @@
     _render() {
       if (!this.shadowRoot || !this._config) return;
       if (!this._hass) {
-        this.shadowRoot.innerHTML = `<style>${STYLE}${STATION_STYLE}</style><ha-card><div class="pad">Loading…</div></ha-card>`;
+        paint(this.shadowRoot, `<style>${STYLE}${STATION_STYLE}</style><ha-card><div class="pad">Loading…</div></ha-card>`);
         return;
       }
       const vac = this._st(this._config.entity);
       if (!vac) {
-        this.shadowRoot.innerHTML = `<style>${STYLE}${STATION_STYLE}</style><ha-card><div class="pad warn">Entity not found: ${esc(this._config.entity)}</div></ha-card>`;
+        paint(this.shadowRoot, `<style>${STYLE}${STATION_STYLE}</style><ha-card><div class="pad warn">Entity not found: ${esc(this._config.entity)}</div></ha-card>`);
         return;
       }
       const [big, detail, pct] = this._activity();
@@ -1242,7 +1243,7 @@
             title="${usable(st) || st.state === "unknown" ? "" : "Not possible right now"}">${spin ? SPINNER : icon(ic)}<span>${esc(label)}</span></button>`;
       }).join("");
       const name = this._config.title ?? "Station";
-      this.shadowRoot.innerHTML = `<style>${STYLE}${STATION_STYLE}</style><ha-card>
+      paint(this.shadowRoot, `<style>${STYLE}${STATION_STYLE}</style><ha-card>
         ${name && `<div class="head"><div class="title"><span class="name">${esc(name)}</span></div></div>`}
         <div class="status">
           <div class="big">${esc(big)}</div>
@@ -1253,7 +1254,7 @@
         ${pct === null ? "" : `<div class="bar" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><span style="width:${Math.max(0, Math.min(100, pct))}%"></span></div>`}
         <div class="supplies">${supplies}</div>
         ${buttons ? `<div class="actions">${buttons}</div>` : ""}
-      </ha-card>`;
+      </ha-card>`);
     }
   }
 
@@ -1353,8 +1354,8 @@
         this._open = this._open === el.dataset.ts ? null : el.dataset.ts;
         this._render();
       } else if (el?.dataset.action === "all") {
-        // All cleans scroll in the room the short list had, so the card keeps its size.
-        if (!this._all) this._listHeight = Math.max(320, this.shadowRoot.querySelector(".list").offsetHeight);
+        // With all cleans listed, the content scrolls in the room it had with the short list, so the card keeps its size.
+        if (!this._all) this._shortHeight = Math.max(320, this.shadowRoot.querySelector(".h-scroll").offsetHeight);
         this._all = !this._all;
         this._render();
       } else super._onClick(e);
@@ -1496,13 +1497,13 @@
       const style = `<style>${STYLE}${STATION_STYLE}${HISTORY_STYLE}</style>`;
       const vac = this._hass && this._st(this._config.entity);
       if (!vac) {
-        this.shadowRoot.innerHTML = `${style}<ha-card>${this._hass
-          ? `<div class="pad warn">Entity not found: ${esc(this._config.entity)}</div>` : `<div class="pad">Loading…</div>`}</ha-card>`;
+        paint(this.shadowRoot, `${style}<ha-card>${this._hass
+          ? `<div class="pad warn">Entity not found: ${esc(this._config.entity)}</div>` : `<div class="pad">Loading…</div>`}</ha-card>`);
         return;
       }
       const sensor = this._st(this._id("sensor", "cleaning_history"));
       const records = this._records(), rooms = this._rooms(), last = records[0];
-      const fill = this.hasAttribute("fill"), scrolled = this.shadowRoot.querySelector(".list")?.scrollTop || 0;
+      const fill = this.hasAttribute("fill"), scrolled = this.shadowRoot.querySelector(".h-scroll")?.scrollTop || 0;
       const shown = this._all || fill ? records : records.slice(0, HISTORY_SHORT);
       const days = [];
       for (const r of shown) {
@@ -1513,19 +1514,21 @@
       const big = last ? this._day(last.timestamp) : vac.state === "unavailable" ? "Offline" : "No cleans yet";
       const sub = last ? `Last clean · ${last.area} m² in ${minutes(last.min)}`
         : sensor ? "Cleans appear here once the robot reports one" : "The add-on's cleaning history sensor is missing";
-      this.shadowRoot.innerHTML = `${style}<ha-card>
+      paint(this.shadowRoot, `${style}<ha-card>
+        <div class="h-scroll ${this._all && !fill ? "all" : ""}" ${this._all && !fill ? `style="height:${this._shortHeight}px"` : ""}>
         ${(this._config.title ?? "History") && `<div class="head"><div class="title"><span class="name">${esc(this._config.title ?? "History")}</span></div></div>`}
         <div class="status"><div class="big">${esc(big)}</div><div class="sub"><span class="when">${esc(sub)}</span></div></div>
         ${this._weekHtml(records)}
         <div class="totals">${HISTORY_TOTALS.map(([key, label, ic]) => `<button class="total" data-action="more-info"
           data-entity="${esc(this._id("sensor", key))}"><span class="total-icon">${icon(ic, 22)}</span><span class="slabel">Total ${esc(label.toLowerCase())}</span>
           <span class="total-num">${esc(this._total(key))}</span></button>`).join("")}</div>
-        <div class="list ${this._all && !fill ? "all" : ""}" ${this._all && !fill ? `style="height:${this._listHeight}px"` : ""}>${days.map(([day, list]) => `<div class="day">${esc(day)}</div>
+        <div class="list">${days.map(([day, list]) => `<div class="day">${esc(day)}</div>
           <ul class="recs">${list.map((r) => this._record(r, rooms)).join("")}</ul>`).join("")}</div>
+        </div>
         ${records.length > HISTORY_SHORT && !fill ? `<button class="link more" data-action="all">${
           this._all ? "Show fewer" : `Show all ${records.length}`}</button>` : ""}
-      </ha-card>`;
-      this.shadowRoot.querySelector(".list").scrollTop = scrolled; // a redraw keeps the place in the list
+      </ha-card>`);
+      this.shadowRoot.querySelector(".h-scroll").scrollTop = scrolled; // a redraw keeps the place
       const open = shown.find((r) => String(r.timestamp) === this._open);
       if (open) this._drawRecord(open);
     }
@@ -1537,9 +1540,10 @@
     :host([fill]) { position: relative; min-height: 560px; }
     :host([fill]) ha-card { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; padding-bottom: 0; }
     :host([fill]) ha-card > * { flex: none; }
-    .list { display: flow-root; margin: 12px -10px 0; padding: 0 10px; } /* the same box in every state, so nothing jumps */
-    :host([fill]) .list, .list.all { overflow-y: auto; scrollbar-width: thin; box-sizing: border-box; }
-    :host([fill]) .list { flex: 1; min-height: 0; padding-bottom: 20px; }
+    .h-scroll { display: flow-root; margin: 0 -10px; padding: 0 10px; } /* the same box in every state, so nothing jumps */
+    :host([fill]) .h-scroll, .h-scroll.all { overflow-y: auto; scrollbar-width: thin; box-sizing: border-box; }
+    :host([fill]) .h-scroll { flex: 1; min-height: 0; padding-bottom: 20px; }
+    .list { display: flow-root; margin-top: 12px; }
     .list .day:first-child { margin-top: 8px; }
     .totals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
     .total { all: unset; box-sizing: border-box; cursor: pointer; padding: 12px 14px; border-radius: 16px; background: var(--mvc-btn-bg);
@@ -1588,6 +1592,528 @@
     .rec-none { padding: 0 14px 12px 70px; font-size: 14px; color: var(--mvc-muted); }
   `;
 
+  // ------------------------------------------------------------------------------------------------ settings card
+  // The robot's settings: [title, icon, [[domain, entity suffix, label], ...]]. A row shows only while its entity is
+  // there and usable, so each robot gets the settings it has.
+  const SETTINGS = [
+    ["Do not disturb", "moon", [
+      ["switch", "dnd", "Do not disturb"], ["text", "dnd_start", "From"], ["text", "dnd_end", "Until"],
+      ["switch", "dnd_disable_resume_cleaning", "Don't resume cleaning"], ["switch", "dnd_disable_auto_empty", "Don't empty the bin"],
+      ["switch", "dnd_reduce_volume", "Lower the volume"]]],
+    ["Cleaning", "robot", [
+      ["switch", "resume_cleaning", "Resume after charging"], ["switch", "customized_cleaning", "Use the rooms' settings from the map editor"],
+      ["select", "cleangenius_mode", "CleanGenius cleans with"], ["switch", "max_suction_power", "Maximum suction boost"],
+      ["switch", "large_particles_boost", "Boost for large particles"], ["switch", "floor_direction_cleaning", "Follow the floor direction"],
+      ["switch", "side_reach", "Side brush reaches out"], ["switch", "mop_extend", "Mop reaches out"],
+      ["select", "mop_extend_frequency", "How often the mop reaches out"], ["switch", "gap_cleaning_extension", "Mop into gaps"],
+      ["switch", "mopping_under_furnitures", "Mop under furniture"], ["switch", "tight_mopping", "Tight mopping"],
+      ["switch", "pressurized_cleaning", "Pressurized mopping"]]],
+    ["Carpets", "carpet", [
+      ["select", "carpet_cleaning", "On carpets"], ["switch", "carpet_boost", "More suction on carpets"],
+      ["switch", "clean_carpets_first", "Clean carpets first"], ["switch", "intensive_carpet_cleaning", "Intensive carpet cleaning"],
+      ["switch", "side_brush_carpet_rotate", "Side brush turns on carpets"], ["switch", "lift_chassis_on_carpet", "Lift the chassis on carpets"],
+      ["switch", "close_roller_cover_on_carpet", "Close the roller cover on carpets"]]],
+    ["Obstacles", "alert", [
+      ["switch", "obstacle_avoidance", "Avoid obstacles"], ["switch", "ai_obstacle_detection", "Recognize obstacles with the camera"],
+      ["switch", "ai_furniture_detection", "Recognize furniture"], ["switch", "fuzzy_obstacle_detection", "Avoid unclear obstacles"],
+      ["switch", "collision_avoidance", "Avoid bumping into things"], ["switch", "dynamic_obstacle_cleaning", "Clean where obstacles moved away"],
+      ["switch", "ai_fluid_detection", "Recognize liquids"], ["switch", "stain_avoidance", "Avoid stains"],
+      ["switch", "intelligent_stain_cleaning", "Clean stains more thoroughly"], ["select", "obstacle_crossing_mode", "Crossing thresholds"],
+      ["switch", "active_suspension_crossing", "Raise the suspension at thresholds"], ["select", "auto_lds_coverage", "Reach under low furniture"],
+      ["select", "low_lying_area_frequency", "Clean low areas"]]],
+    ["Mop washing", "wash", [
+      ["switch", "self_clean_enabled", "Wash the mop while cleaning"], ["select", "self_clean_frequency", "When to wash"],
+      ["number", "self_clean_area", "Wash after"], ["number", "self_clean_time", "Wash after"], ["select", "washing_mode", "Washing intensity"],
+      ["select", "water_temperature", "Water temperature"], ["switch", "smart_mop_washing", "Adjust washing to the dirt"],
+      ["switch", "hot_washing", "Wash with hot water"], ["switch", "mopping_with_detergent", "Mop with detergent"],
+      ["switch", "auto_add_detergent", "Add detergent automatically"], ["switch", "detergent_a", "Tank A detergent"],
+      ["select", "detergent_b", "Tank B detergent"], ["select", "detergent_c", "Fluid C detergent"],
+      ["switch", "auto_water_refilling", "Refill water automatically"], ["switch", "water_electrolysis", "Water electrolysis"],
+      ["switch", "uv_sterilization", "UV sterilization"], ["switch", "auto_mount_mop", "Attach the mop automatically"],
+      ["switch", "auto_change_mop", "Change the mop automatically"]]],
+    ["Drying", "dry", [
+      ["switch", "auto_drying", "Dry the mop after cleaning"], ["select", "drying_time", "Drying time"], ["switch", "silent_drying", "Quiet drying"],
+      ["switch", "smart_drying", "Adjust drying time"], ["switch", "dust_bag_drying", "Dry the dust bag"]]],
+    ["Bin emptying", "empty", [
+      ["select", "auto_empty_mode", "Empty automatically"], ["number", "auto_empty_area", "Empty after"], ["switch", "hair_compression", "Compress hair"]]],
+    ["Charging", "battery", [
+      ["select", "battery_charge_level", "Charge up to"], ["switch", "auto_charging", "Smart charging"],
+      ["switch", "off_peak_charging", "Charge off-peak"], ["text", "off_peak_charging_start", "From"], ["text", "off_peak_charging_end", "Until"]]],
+    ["Sound and lights", "speaker", [
+      ["number", "volume", "Volume"], ["select", "voice_pack", "Voice"], ["switch", "voice_assistant", "Voice assistant"],
+      ["select", "voice_assistant_language", "Assistant language"], ["select", "video_prompt_level", "Announce camera viewing"],
+      ["switch", "ring_light_always_on", "Ring light always on"], ["switch", "fill_light", "Light in the dark"], ["switch", "child_lock", "Child lock"]]],
+  ];
+  const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]; // as the add-on counts them
+  const WEEK = [1, 2, 3, 4, 5, 6, 0]; // shown from Monday
+  // Values of a schedule: our key -> [label, number for the whole home, number in a room]; the key is the add-on's own name.
+  const PLAN_TYPES = { vacuum: ["Vacuum", 1, 0], mop: ["Mop", 3, 1], vacuum_and_mop: ["Vacuum & mop", 2, 2], mop_after_vacuum: ["Mop after vacuum", 4, 3] };
+  const PLAN_CHOICES = { // [label, {number: text}, key of the icons, icon option by number, order]
+    suction: ["Suction", { 0: "Quiet", 1: "Standard", 2: "Turbo", 3: "Max" }, "suction_level", ["quiet", "standard", "strong", "turbo"], [0, 1, 2, 3]],
+    water: ["Mop wetness", { 5: "Slightly dry", 16: "Moist", 27: "Wet" }],
+    route: ["Route", { 4: "Quick", 1: "Standard", 2: "Intensive", 3: "Deep" }, "cleaning_route", ["", "standard", "intensive", "deep", "quick"], [4, 1]], // offered: those of the Route select; 2 and 3 only where a schedule already has them
+  };
+  const PLAN_MAX = 10; // the robot's schedules, as the add-on limits them
+
+  // POST to the add-on through Home Assistant's ingress, as its own pages do. Admins only, like every add-on page.
+  let addon = null; // {url, until}
+  async function addonPost(hass, path, body) {
+    for (let again = false; ; again = true) {
+      if (!addon || addon.until < Date.now()) {
+        const slug = await findEditor(hass);
+        if (!slug) throw new Error("the MOVA Local add-on was not found");
+        const [info, { session }] = await Promise.all([supervisor(hass, `/addons/${slug}/info`), supervisor(hass, "/ingress/session", "post")]);
+        if (!info.ingress_url || info.state !== "started") throw new Error("the add-on is not running");
+        document.cookie = `ingress_session=${session};path=/api/hassio_ingress/;SameSite=Strict${location.protocol === "https:" ? ";Secure" : ""}`;
+        addon = { url: info.ingress_url.replace(/\/?$/, "/"), until: Date.now() + 600000 };
+      }
+      const res = await fetch(`${addon.url}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      if (res.status === 401 && !again) { addon = null; continue; } // the session has ended: once more with a new one
+      const answer = await res.json().catch(() => ({}));
+      if (!res.ok || answer.ok === false) throw new Error(answer.error || `HTTP ${res.status}`);
+      return answer;
+    }
+  }
+
+  class MovaSettingsCard extends MovaStationCard {
+    setConfig(config) {
+      const first = !this.shadowRoot;
+      this.toggleAttribute("fill", !!config?.fill);
+      super.setConfig(config);
+      if (!first) return;
+      const root = this.shadowRoot;
+      root.addEventListener("input", (e) => this._onInput(e));
+      root.addEventListener("change", (e) => this._onChange(e));
+      root.addEventListener("focusout", (e) => {
+        if (e.target.matches?.("input[type=time][data-suffix]")) setTimeout(() => this._sendTime(e.target));
+        setTimeout(() => { if (this._stale && !this._editing()) this._render(); });
+      });
+      root.addEventListener("keydown", (e) => { if (e.key === "Escape" && this._draft && !this._busy) { this._draft = null; this._render(); } });
+    }
+
+    getCardSize() { return 8; }
+
+    // New states do not redraw a field the user is in, which would close its picker; they show when the user leaves it.
+    set hass(hass) {
+      this._hass = hass;
+      this.style.colorScheme = hass?.themes?.darkMode ? "dark" : "light"; // of the browser's own time and list pickers
+      if (this._admin === undefined && hass) {
+        this._admin = null; // asking
+        if (hass.user?.is_admin && hass.callWS) findEditor(hass).then((slug) => { this._admin = !!slug; if (!this._editing()) this._render(); });
+        else this._admin = false;
+      }
+      const sig = this._signature(), ended = this._wait.settle();
+      if (sig === this._sig && !ended) return;
+      this._sig = sig;
+      if (this._editing()) this._stale = true; else this._render();
+    }
+    _editing() { return !!this._draft || !!this.shadowRoot?.activeElement?.matches("input, select"); }
+
+    _ids() {
+      return [this._config.entity, this._id("sensor", "schedules"), this._id("camera", "map"),
+        ...SETTINGS.flatMap((g) => g[2]).map(([domain, suffix]) => this._id(domain, suffix))];
+    }
+    _signature() {
+      if (!this._hass || !this._config) return null;
+      const st = (id) => this._st(id);
+      return JSON.stringify([Math.floor(Date.now() / 60000), st(this._id("sensor", "schedules"))?.attributes.schedules,
+        st(this._id("camera", "map"))?.attributes.rooms, ...this._ids().map((id) => [st(id)?.state, st(id)?.attributes.options])]);
+    }
+
+    _toast(message) { this.dispatchEvent(new CustomEvent("hass-notification", { bubbles: true, composed: true, detail: { message } })); }
+
+    // --- robot settings
+    _value(domain, suffix) { return this._wait.get(suffix)?.value ?? this._st(this._id(domain, suffix))?.state; }
+
+    _set(domain, suffix, value) {
+      const id = this._id(domain, suffix), st = this._st(id);
+      if (!usable(st) || String(st.state) === String(value)) return;
+      const [service, data] = { switch: [`turn_${value}`, {}], select: ["select_option", { option: value }],
+        number: ["set_value", { value: Number(value) }], text: ["set_value", { value }] }[domain];
+      const same = (s) => (domain === "number" ? Number(s) === Number(value) : s === value);
+      this._wait.add(suffix, { value, done: () => !usable(this._st(id)) || same(this._st(id).state) }, SELECT_WAIT,
+        () => this._toast("The robot did not take the setting."));
+      this._hass.callService(domain, service, { entity_id: id, ...data }).catch((err) => {
+        if (this._wait.drop(suffix)) this._render();
+        this._toast(`${domain}.${service} failed: ${err?.message || err}`);
+      });
+    }
+
+    // A time is sent when the user leaves the field, or a moment after the last change (pickers keep the focus).
+    _sendTime(el) {
+      clearTimeout(this._timer);
+      if (/^([01]\d|2[0-3]):[0-5]\d$/.test(el.value)) this._set("text", el.dataset.suffix, el.value);
+    }
+
+    _onInput(e) {
+      const el = e.target;
+      if (el.type === "range") this.shadowRoot.querySelector(`[data-value="${el.dataset.suffix}"]`).textContent = `${el.value} ${el.dataset.unit}`.trim();
+      if (el.dataset.draft === "time") this._draft.time = el.value;
+    }
+
+    _onChange(e) {
+      const el = e.target;
+      if (el.type === "time" && el.dataset.suffix) {
+        clearTimeout(this._timer);
+        this._timer = setTimeout(() => this._sendTime(el), 1500);
+      } else if (el.dataset.suffix) {
+        el.blur();
+        this._set(el.dataset.domain, el.dataset.suffix, el.value);
+      }
+    }
+
+    _row([domain, suffix, label]) {
+      const st = this._st(this._id(domain, suffix));
+      if (!usable(st)) return "";
+      const value = this._value(domain, suffix), wait = this._wait.get(suffix) ? "wait" : "";
+      const attrs = `data-domain="${domain}" data-suffix="${suffix}" aria-label="${esc(label)}"`;
+      if (domain === "switch") {
+        return `<div class="s-row ${wait}"><span>${esc(label)}</span><button class="switch ${value === "on" ? "on" : ""}" role="switch"
+          aria-checked="${value === "on"}" data-action="switch" ${attrs}><span></span></button></div>`;
+      }
+      if (domain === "select") {
+        const options = st.attributes.options || [st.state];
+        return `<div class="s-row ${wait}"><span>${esc(label)}</span><select class="s-field" ${attrs}>${options.map((o) =>
+          `<option value="${esc(o)}" ${o === value ? "selected" : ""}>${esc(suffix === "voice_pack" ? o : pretty(o))}</option>`).join("")}</select></div>`;
+      }
+      if (domain === "text") {
+        return `<div class="s-row ${wait}"><span>${esc(label)}</span><input class="s-field" type="time" value="${esc(value)}" ${attrs}></div>`;
+      }
+      const { min = 0, max = 100, step = 1, unit_of_measurement: unit = "" } = st.attributes;
+      return `<div class="s-row s-range ${wait}"><span>${esc(label)}</span><span class="s-num" data-value="${suffix}">${esc(`${Number(value)} ${unit}`.trim())}</span>
+        <input type="range" min="${esc(min)}" max="${esc(max)}" step="${esc(step)}" value="${esc(value)}" data-unit="${esc(unit)}" ${attrs}></div>`;
+    }
+
+    _group([title, ic, rows], i) {
+      const body = rows.map((r) => this._row(r)).join("");
+      if (!body) return "";
+      const open = this._open === i;
+      let hint = "";
+      if (title === "Do not disturb") {
+        hint = this._value("switch", "dnd") === "on" ? `${this._value("text", "dnd_start")} – ${this._value("text", "dnd_end")}` : "Off";
+      }
+      return `<div class="s-group"><button class="s-head" data-action="group" data-i="${i}" aria-expanded="${open}">
+          <span class="s-icon">${icon(ic, 22)}</span><span class="s-title">${esc(title)}</span><span class="s-hint">${esc(hint)}</span>
+          <span class="s-chev ${open ? "open" : ""}">${icon("chevron", 20)}</span></button>${open ? `<div class="s-body">${body}</div>` : ""}</div>`;
+    }
+
+    // --- schedules
+    // The robot's schedules, or null while it has not reported them.
+    _plans() {
+      const st = this._st(this._id("sensor", "schedules"));
+      const list = usable(st) && Array.isArray(st.attributes.schedules) ? st.attributes.schedules : null;
+      return list && list.filter((p) => !this._wait.get(`gone.${p.id}`)).sort((a, b) => String(a.time).localeCompare(String(b.time)));
+    }
+    _planOn(p) { return this._wait.get(`plan.${p.id}`)?.value ?? p.enabled; }
+    _mapRooms() { return MovaVacuumCard.prototype._mapRooms.call(this); }
+
+    _days(days) {
+      const set = new Set(days || []);
+      if (!set.size) return "Once";
+      if (set.size === 7) return "Every day";
+      if (set.size === 5 && !set.has(0) && !set.has(6)) return "Weekdays";
+      if (set.size === 2 && set.has(0) && set.has(6)) return "Weekends";
+      return WEEK.filter((d) => set.has(d)).map((d) => DAYS[d].slice(0, 3)).join(", ");
+    }
+
+    _what(p) {
+      const s = p.settings || {}, names = new Map(this._mapRooms());
+      const rooms = (ids) => ids.map((id) => names.get(id) || `Room ${id}`).join(", ");
+      const type = (t) => PLAN_TYPES[t]?.[0] || "";
+      switch (p.type) {
+        case "whole-house": return ["Whole home", type(s.clean_type)].filter(Boolean).join(" · ");
+        case "rooms": {
+          const sets = new Set(s.rooms.map(({ room, ...set }) => JSON.stringify(set)));
+          return [rooms(s.rooms.map((r) => r.room)), sets.size === 1 ? type(s.rooms[0].clean_type) : "Different settings"].filter(Boolean).join(" · ");
+        }
+        case "cleangenius": return ["CleanGenius", s.rooms?.length ? rooms(s.rooms) : "Whole home"].join(" · ");
+        case "zones": return `${s.zones.length} zone${s.zones.length === 1 ? "" : "s"}`;
+        case "quick": return "Shortcut";
+        default: return "Unknown schedule";
+      }
+    }
+
+    // [time, "Today" | "Tomorrow" | day name] of the next clean, or null.
+    _next(plans) {
+      const now = new Date();
+      let best = null;
+      for (const p of plans) {
+        if (!this._planOn(p) || p.enable === 3 || !p.time) continue;
+        const [h, m] = p.time.split(":").map(Number);
+        for (let d = 0; d <= 7; d++) {
+          const at = new Date(now.getFullYear(), now.getMonth(), now.getDate() + d, h, m);
+          if (at <= now || (p.days?.length && !p.days.includes(at.getDay()))) continue;
+          if (!best || at < best[0]) best = [at, p.time, d === 0 ? "Today" : d === 1 ? "Tomorrow" : DAYS[at.getDay()]];
+          break;
+        }
+      }
+      return best && best.slice(1);
+    }
+
+    _plan(p) {
+      const on = this._planOn(p), ok = Number.isInteger(p.id) && p.enable !== 3;
+      const wait = this._wait.get(`plan.${p.id}`);
+      return `<div class="s-plan ${on ? "" : "off"}">
+        <button class="s-edit" data-action="edit" data-id="${esc(p.id)}" ${this._admin && Number.isInteger(p.id) ? "" : "disabled"}>
+          <span class="s-time">${esc(p.time || "–")}</span><span class="s-what"><span>${esc(this._days(p.days))}</span>
+          <span class="s-sub">${esc(p.enable === 3 ? "No longer valid" : this._what(p))}</span></span></button>
+        <button class="switch ${on ? "on" : ""} ${wait ? "wait" : ""}" role="switch" aria-checked="${!!on}" data-action="plan-switch" data-id="${esc(p.id)}"
+          aria-label="Schedule at ${esc(p.time)}" ${this._admin && ok && !wait ? "" : "disabled"}><span></span></button></div>`;
+    }
+
+    // What the dialog edits. `def` are the default settings; a room has its own (`own`) or uses the default (null). The
+    // robot knows no default: it keeps settings for each room, so on reading, the most common ones become the default.
+    _draftOf(p) {
+      const def = { clean_type: "vacuum_and_mop", suction: 1, water: 16, route: 1, times: 1 };
+      const base = { id: null, kind: "rooms", time: "09:00", days: [1, 2, 3, 4, 5], enabled: true, def, rooms: [], open: null, adding: false, editable: true };
+      if (!p) return base;
+      const num = (key, v) => (typeof v === "number" ? v : Number(Object.entries(PLAN_CHOICES[key][1]).find(([, t]) => t === v)?.[0] ?? def[key]));
+      const kind = { "whole-house": "house", rooms: "rooms" }[p.type];
+      const head = { ...base, id: p.id, time: p.time, days: [...(p.days || [])], enabled: p.enabled, editable: !!kind && p.enable !== 3, what: this._what(p) };
+      if (!head.editable) return head;
+      const read = (x) => ({ clean_type: PLAN_TYPES[x.clean_type] ? x.clean_type : def.clean_type, suction: num("suction", x.suction),
+        water: Math.min(32, Math.max(1, x.water || def.water)), route: num("route", x.route), times: Math.min(3, Math.max(1, x.times || 1)) });
+      if (kind === "house") return { ...head, kind, def: read(p.settings) };
+      const sets = p.settings.rooms.map((r) => [r.room, read(r)]), same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      const uses = (x) => sets.filter(([, y]) => same(x, y)).length;
+      const common = sets.reduce((best, [, x]) => (uses(x) > uses(best) ? x : best), sets[0][1]);
+      return { ...head, kind, def: { ...common }, rooms: sets.map(([id, x]) => ({ id, own: same(x, common) ? null : x })) };
+    }
+
+    // The request for the add-on (docs/EXTRAS.md §3.6).
+    _request(d) {
+      const set = ({ clean_type, ...rest }, i) => ({ clean_type: PLAN_TYPES[clean_type][i], ...rest });
+      const body = { kind: d.kind, time: d.time, days: [...d.days].sort(), enabled: d.enabled, ...(d.id === null ? {} : { id: d.id }) };
+      return d.kind === "house" ? { ...body, ...set(d.def, 1) } : { ...body, rooms: d.rooms.map((r) => ({ room: r.id, ...set(r.own || d.def, 2) })) };
+    }
+
+    // Sends `body`; the dialog stays open with the reason when the add-on or the robot refuses.
+    async _send(button, path, body) {
+      this._busy = button;
+      this._draft.error = "";
+      this._render();
+      try {
+        await addonPost(this._hass, path, body);
+        if (button === "delete") this._wait.add(`gone.${body.id}`, { done: () => !(this._st(this._id("sensor", "schedules"))?.attributes.schedules || []).some((p) => p.id === body.id) }, SELECT_WAIT);
+        this._draft = null;
+      } catch (err) {
+        this._draft.error = `Not ${button === "delete" ? "deleted" : "saved"}: ${err?.message || err}`;
+      }
+      this._busy = null;
+      this._render();
+    }
+
+    _onClick(e) {
+      const el = e.target.closest("[data-action]");
+      if (!el || el.disabled) return;
+      const d = this._draft, { action, id, key, value } = el.dataset;
+      if (d && this._busy) return;
+      const plan = () => this._plans()?.find((p) => String(p.id) === id);
+      switch (action) {
+        case "switch": this._set("switch", el.dataset.suffix, el.classList.contains("on") ? "off" : "on"); return;
+        case "editor":
+          if (this._opening) return;
+          this._opening = true;
+          openEditor(this._hass).catch((err) => this._toast(`The map editor did not open: ${err?.message || err}`))
+            .finally(() => { this._opening = false; if (this._editing()) this._stale = true; else this._render(); });
+          break;
+        case "group": this._open = this._open === Number(el.dataset.i) ? null : Number(el.dataset.i); break;
+        case "plan-switch": {
+          const p = plan(), want = !p.enabled, waiting = `plan.${p.id}`;
+          this._wait.add(waiting, { value: want, done: () => plan()?.enabled === want }, STATION_WAIT);
+          addonPost(this._hass, "api/extras/schedule_enable", { id: p.id, enabled: want }).catch((err) => {
+            if (this._wait.drop(waiting)) this._render();
+            this._toast(`The schedule was not changed: ${err?.message || err}`);
+          });
+          return;
+        }
+        case "add": this._draft = this._draftOf(null); break;
+        case "edit": this._draft = this._draftOf(plan()); break;
+        case "close": this._draft = null; break;
+        case "day": d.days = d.days.includes(Number(value)) ? d.days.filter((x) => x !== Number(value)) : [...d.days, Number(value)]; break;
+        case "kind": d.kind = value; break;
+        case "adding": d.adding = !d.adding; break;
+        case "room-add": d.rooms.push({ id: Number(value), own: null }); break;
+        case "room-remove": d.rooms = d.rooms.filter((r) => r.id !== Number(value)); break;
+        case "unfold": d.open = d.open === value ? null : value; break;
+        case "own": {
+          const r = d.rooms.find((x) => x.id === Number(value));
+          r.own = r.own ? null : { ...d.def };
+          break;
+        }
+        case "pick": case "part": case "after": {
+          const set = el.dataset.for === "def" ? d.def : d.rooms.find((r) => String(r.id) === el.dataset.for).own;
+          if (action === "pick") set[key] = Number(value);
+          else if (action === "after") set.clean_type = set.clean_type === "mop_after_vacuum" ? "vacuum_and_mop" : "mop_after_vacuum";
+          else {
+            const on = { vacuum: set.clean_type !== "mop", mop: set.clean_type !== "vacuum" };
+            on[value] = !on[value];
+            if (on.vacuum || on.mop) set.clean_type = on.vacuum && on.mop ? "vacuum_and_mop" : on.vacuum ? "vacuum" : "mop"; // one must stay on
+          }
+          break;
+        }
+        case "delete": d.sure = true; break;
+        case "keep": d.sure = false; break;
+        case "delete-now": this._send("delete", "api/extras/schedule_delete", { id: d.id }); return;
+        case "save": this._send("save", "api/extras/schedule", this._request(d)); return;
+        default: super._onClick(e); return;
+      }
+      this._render();
+    }
+
+    // The controls of the cleaning settings, for one set of a schedule: the default ("def") or a room's own (its id).
+    _controls(set, name) {
+      const to = `data-for="${name}"`, both = set.clean_type === "vacuum_and_mop" || set.clean_type === "mop_after_vacuum";
+      const opt = (attrs, on, ic, text) => `<button class="opt ${on ? "on" : ""}" aria-pressed="${on}" ${attrs} ${to}><span class="opt-ic">${ic}</span><span class="opt-label">${esc(text)}</span></button>`;
+      const row = (label, html) => `<div class="row"><div class="label">${label}</div>${html}</div>`;
+      const icons = (key) => {
+        const [label, texts, ic, names, order] = PLAN_CHOICES[key];
+        return row(label, `<div class="opts">${[...order, ...(order.includes(set[key]) ? [] : [set[key]])].map((n) => opt(`data-action="pick" data-key="${key}" data-value="${n}"`, set[key] === n, optIcon(ic, names[n]), texts[n])).join("")}</div>`);
+      };
+      const stops = Object.entries(PLAN_CHOICES.water[1]).map(([n, text]) => [Number(n), text]);
+      const at = stops.reduce((best, [n], i) => (Math.abs(n - set.water) < Math.abs(stops[best][0] - set.water) ? i : best), 0);
+      return row("Clean with", `<div class="opts">${opt('data-action="part" data-value="vacuum"', set.clean_type !== "mop", optIcon("part", "vacuum"), "Vacuum")}${
+          opt('data-action="part" data-value="mop"', set.clean_type !== "vacuum", optIcon("part", "mop"), "Mop")}</div>
+          ${both ? `<div class="toggle-row sub-toggle"><span>Mop after vacuuming</span><button class="switch ${set.clean_type === "mop_after_vacuum" ? "on" : ""}" role="switch"
+            aria-checked="${set.clean_type === "mop_after_vacuum"}" data-action="after" ${to} aria-label="Mop after vacuuming"><span></span></button></div>` : ""}`)
+        + (set.clean_type === "mop" ? "" : icons("suction"))
+        + (set.clean_type === "vacuum" ? "" : row(PLAN_CHOICES.water[0], `<div class="slider"><div class="track"><div class="fill" style="width:${at * 50}%"></div><div class="knob" style="left:${at * 50}%"></div></div>
+          <div class="stops">${stops.map(([n, text], i) => `<button class="stop ${i === at ? "on" : ""}" aria-pressed="${i === at}" data-action="pick" data-key="water" data-value="${n}" ${to}>${esc(text)}</button>`).join("")}</div></div>`))
+        + icons("route")
+        + `<div class="toggle-row sub-toggle s-passes"><span class="label">Passes</span><div class="stepper">
+          <button class="icon-btn" data-action="pick" data-key="times" data-value="${set.times - 1}" ${to} ${set.times <= 1 ? "disabled" : ""} aria-label="Fewer passes">−</button>
+          <span>${set.times}×</span>
+          <button class="icon-btn" data-action="pick" data-key="times" data-value="${set.times + 1}" ${to} ${set.times >= 3 ? "disabled" : ""} aria-label="More passes">+</button></div></div>`;
+    }
+
+    _dialog() {
+      const d = this._draft;
+      if (!d) return "";
+      const field = (label, html) => `<div><div class="label">${label}</div>${html}</div>`;
+      const names = new Map(this._mapRooms()), left = [...names].filter(([id]) => !d.rooms.some((r) => r.id === id));
+      const line = (x) => [PLAN_TYPES[x.clean_type][0], x.clean_type === "mop" ? "" : PLAN_CHOICES.suction[1][x.suction],
+        PLAN_CHOICES.route[1][x.route] && `${PLAN_CHOICES.route[1][x.route]} route`, x.times > 1 ? `${x.times}×` : ""].filter(Boolean).join(" · ");
+      const fold = (key, title, sub, body, extra = "") => `<div class="panel s-fold ${d.open === key ? "open" : ""}"><div class="s-foldhead">
+          <button class="s-foldbtn" data-action="unfold" data-value="${key}" aria-expanded="${d.open === key}"><span class="s-foldtext"><span class="panel-title">${esc(title)}</span><span class="note">${esc(sub)}</span></span>
+            <span class="s-chev ${d.open === key ? "open" : ""}">${icon("chevron", 20)}</span></button>${extra}</div>${d.open === key ? body : ""}</div>`;
+      const room = (r) => {
+        const name = names.get(r.id) || `Room ${r.id}`;
+        return fold(String(r.id), name, r.own ? line(r.own) : "Default",
+          `<div class="toggle-row sub-toggle"><span>Use the default</span><button class="switch ${r.own ? "" : "on"}" role="switch" aria-checked="${!r.own}" data-action="own" data-value="${r.id}"
+            aria-label="Use the default for ${esc(name)}"><span></span></button></div>${r.own ? this._controls(r.own, r.id) : ""}`,
+          `<button class="icon-btn" data-action="room-remove" data-value="${r.id}" aria-label="Remove ${esc(name)}">${icon("close", 18)}</button>`);
+      };
+      const list = () => `<div class="s-list">
+          ${d.rooms.length ? d.rooms.map(room).join("") : `<div class="note">No rooms yet. Only the rooms you add are cleaned.</div>`}
+          ${d.adding && left.length ? `<div class="chips s-pick">${left.map(([id, name]) => `<button class="chip" data-action="room-add" data-value="${id}">${icon("plus", 16)}${esc(name)}</button>`).join("")}</div>` : ""}
+          ${left.length ? `<button class="s-add" data-action="adding">${d.adding ? "<span>Done</span>" : `${icon("plus", 20)}<span>Add room</span>`}</button>`
+            : names.size ? "" : `<div class="note">The map has no rooms yet.</div>`}</div>`;
+      const ready = /^\d\d:\d\d$/.test(d.time) && (d.kind === "house" || d.rooms.length) && !this._busy;
+      const face = (key, text, ic) => (this._busy === key ? `${SPINNER}<span>${text}</span>` : `${ic ? icon(ic) : ""}<span>${text}</span>`);
+      const form = !d.editable ? `<p class="sheet-text">${esc(d.what)}. This schedule can be switched on and off or deleted here, but not edited.</p>` : `
+        <div class="settings">
+          <input class="s-clock" type="time" data-draft="time" value="${esc(d.time)}" aria-label="Start time">
+          ${field(`Days<span class="why">${esc(d.days.length ? this._days(d.days) : "None: runs once")}</span>`, `<div class="s-days">${WEEK.map((n) =>
+            `<button class="chip ${d.days.includes(n) ? "on" : ""}" aria-pressed="${d.days.includes(n)}" aria-label="${DAYS[n]}" data-action="day" data-value="${n}">${DAYS[n].slice(0, 2)}</button>`).join("")}</div>`)}
+          ${d.id === null ? `<div class="seg">${[["rooms", "Rooms"], ["house", "Whole home"]].map(([k, t]) =>
+            `<button class="chip ${d.kind === k ? "on" : ""}" aria-pressed="${d.kind === k}" data-action="kind" data-value="${k}">${t}</button>`).join("")}</div>` : ""}
+          ${d.kind === "house" ? `<div class="panel">${this._controls(d.def, "def")}</div>`
+            : `${field("Rooms to clean", list())}${field("Default settings", fold("def", "Default", line(d.def), this._controls(d.def, "def")))}`}
+        </div>`;
+      return `<div class="overlay" data-action="close"></div>
+        <div class="sheet" role="dialog" aria-label="Schedule">
+          <div class="sheet-head"><div class="sheet-title">${d.id === null ? "New schedule" : "Schedule"}</div>
+            <button class="icon-btn" data-action="close" aria-label="Close">${icon("close")}</button></div>
+          ${form}
+          ${d.error ? `<p class="sheet-text warn-text" role="alert">${esc(d.error)}</p>` : ""}
+          ${d.sure ? `<p class="sheet-text">Delete this schedule?</p><div class="sheet-buttons">
+              <button class="big-btn" data-action="keep"><span>Keep</span></button>
+              <button class="big-btn danger" data-action="delete-now">${face("delete", "Delete")}</button></div>`
+            : `<div class="sheet-buttons">${d.id === null ? "" : `<button class="big-btn" data-action="delete">${icon("trash")}<span>Delete</span></button>`}
+              ${d.editable ? `<button class="big-btn primary" data-action="save" ${ready ? "" : "disabled"}>${face("save", "Save")}</button>` : ""}</div>`}
+        </div>`;
+    }
+
+    _render() {
+      if (!this.shadowRoot || !this._config) return;
+      this._stale = false;
+      const root = this.shadowRoot, style = `<style>${STYLE}${SETTINGS_STYLE}</style>`;
+      const vac = this._hass && this._st(this._config.entity);
+      if (!vac) {
+        paint(root, `${style}<ha-card>${this._hass
+          ? `<div class="pad warn">Entity not found: ${esc(this._config.entity)}</div>` : `<div class="pad">Loading…</div>`}</ha-card>`);
+        return;
+      }
+      const name = this._config.title ?? "Settings";
+      const plans = this._plans(), next = plans && this._next(plans);
+      const groups = SETTINGS.map((g, i) => this._group(g, i)).join("");
+      const tops = [".s-scroll", ".sheet"].map((q) => root.querySelector(q)?.scrollTop || 0);
+      const hold = root.activeElement?.matches("button") ? { ...root.activeElement.dataset } : null;
+      paint(root, `${style}<ha-card>
+        ${name && `<div class="head"><div class="title"><span class="name">${esc(name)}</span></div></div>`}
+        <div class="s-scroll">
+          <div class="status"><div class="big">${next ? esc(next[0]) : "No clean planned"}</div>
+            <div class="sub"><span class="when">${next ? `Next clean · ${esc(next[1])}` : plans?.length ? "All schedules are off" : ""}</span></div></div>
+          <div class="s-cap">Schedules</div>
+          ${plans === null ? `<div class="note">The robot has not reported its schedules yet.</div>` : plans.map((p) => this._plan(p)).join("")}
+          ${this._admin && plans && plans.length < PLAN_MAX ? `<button class="s-add" data-action="add">${icon("plus", 20)}<span>Add schedule</span></button>` : ""}
+          ${this._admin === false ? `<div class="note">Schedules can be changed by Home Assistant admins, with MOVA Local running as an add-on.</div>` : ""}
+          ${this._admin ? `<div class="s-cap">Map</div><div class="s-group"><button class="s-head" data-action="editor">
+            <span class="s-icon">${this._opening ? SPINNER : icon("editmap", 22)}</span><span class="s-title">Edit the map</span><span class="s-chev go">${icon("chevron", 20)}</span></button></div>` : ""}
+          <div class="s-cap">Robot</div>
+          ${groups || `<div class="note">The robot is offline, or it has not reported its settings yet.</div>`}
+        </div></ha-card>${this._dialog()}`);
+      [".s-scroll", ".sheet"].forEach((q, i) => { const el = root.querySelector(q); if (el && tops[i]) el.scrollTop = tops[i]; });
+      if (hold) [...root.querySelectorAll("button")].find((b) => JSON.stringify({ ...b.dataset }) === JSON.stringify(hold))?.focus({ preventScroll: true });
+    }
+  }
+
+  const SETTINGS_STYLE = `
+    :host([fill]) { position: relative; min-height: 560px; }
+    :host([fill]) ha-card { position: absolute; inset: 0; box-sizing: border-box; display: flex; flex-direction: column; padding-bottom: 0; }
+    :host([fill]) .s-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; margin: 0 -10px; padding: 0 10px 20px; }
+    .s-cap { margin: 22px 0 8px; font-size: 14px; color: var(--mvc-muted); }
+    .s-plan { display: flex; align-items: center; gap: 12px; padding-right: 14px; margin-bottom: 8px; border-radius: 16px; background: var(--mvc-btn-bg); }
+    .s-edit { all: unset; box-sizing: border-box; flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 12px 0 12px 16px; cursor: pointer; border-radius: 16px; }
+    .s-edit:disabled { cursor: default; }
+    .s-time { flex: none; font-size: 24px; font-variant-numeric: tabular-nums; }
+    .s-what { min-width: 0; display: flex; flex-direction: column; font-weight: 500; font-size: 15px; }
+    .s-sub { font-weight: 400; font-size: 13px; color: var(--mvc-muted); }
+    .s-plan.off .s-time, .s-plan.off .s-what { opacity: .5; }
+    .switch:disabled { cursor: default; opacity: .5; }
+    .switch.wait, .s-row.wait .switch, .s-row.wait .s-field, .s-row.wait .s-num { animation: mvc-pulse 1.2s ease-in-out infinite; }
+    .s-add { all: unset; box-sizing: border-box; width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer;
+             border-radius: 16px; color: var(--mvc-accent); font-weight: 500; font-size: 15px; background: color-mix(in srgb, var(--mvc-accent) 12%, transparent); }
+    .s-group { margin-bottom: 8px; border-radius: 16px; background: var(--mvc-btn-bg); }
+    .s-head { all: unset; box-sizing: border-box; width: 100%; display: flex; align-items: center; gap: 12px; padding: 10px 14px; cursor: pointer; border-radius: 16px; }
+    .s-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; line-height: 0; background: var(--card-background-color, #fff); }
+    .s-title { flex: 1; font-size: 15px; font-weight: 500; }
+    .s-hint { font-size: 14px; color: var(--mvc-muted); }
+    .s-chev { line-height: 0; color: var(--mvc-muted); transition: transform .15s; } .s-chev.open { transform: rotate(180deg); } .s-chev.go { transform: rotate(-90deg); }
+    .s-body { padding: 0 14px 8px; }
+    .s-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; font-size: 15px; }
+    .s-range { flex-wrap: wrap; padding: 10px 0 4px; min-height: 0; }
+    .s-range input { width: 100%; margin: 4px 0 8px; accent-color: var(--mvc-accent); }
+    .s-num { color: var(--mvc-muted); font-variant-numeric: tabular-nums; }
+    .s-field { font: inherit; font-size: 16px; color: inherit; max-width: 55%; box-sizing: border-box; min-height: 38px; padding: 6px 10px; border: none; border-radius: 10px;
+               background: var(--card-background-color, #fff); }
+    .s-clock { font: inherit; font-size: 40px; color: inherit; align-self: center; padding: 4px 14px; border: none; border-radius: 16px; background: var(--mvc-btn-bg); }
+    .s-list { display: flex; flex-direction: column; gap: 8px; }
+    .s-fold { padding: 0 16px; gap: 18px; } .s-fold.open { padding-bottom: 16px; }
+    .s-foldhead { display: flex; align-items: center; gap: 10px; }
+    .s-foldbtn { all: unset; box-sizing: border-box; flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 12px 0; cursor: pointer; }
+    .s-foldtext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .s-foldbtn:focus-visible { outline: 2px solid var(--mvc-accent); border-radius: 8px; }
+    .s-fold .sub-toggle { margin-top: 0; } .s-fold .row .sub-toggle { margin-top: 12px; }
+    .s-passes { align-items: center; justify-content: space-between; margin-top: 0; } .s-passes .label { margin: 0; }
+    .s-pick { padding: 4px 0; } .s-pick .chip { display: inline-flex; align-items: center; gap: 4px; }
+    .s-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; }
+    .s-days .chip { padding: 10px 0; text-align: center; }
+    .big-btn.danger { background: var(--mvc-error); color: #fff; }
+    .big-btn:disabled { opacity: .5; cursor: default; }
+    .s-edit:focus-visible, .s-head:focus-visible, .s-add:focus-visible, .switch:focus-visible, .s-field:focus-visible, .s-clock:focus-visible { outline: 2px solid var(--mvc-accent); }
+  `;
+
   // ------------------------------------------------------------------------------------------------ overview card
   const OVERVIEW_WIDE = 700; // px from which the history stands beside the other two
 
@@ -1623,10 +2149,307 @@
   }
 
   // --------------------------------------------------------------------------------------------------- swipe card
+  // ------------------------------------------------------------------------------------------------- control card
+  // Full deflection: mm/s and degrees/s. Below what the add-on allows (300 and 180), since the video lags.
+  const DRIVE = { velocity: 250, rotation: 60, dead: 0.15, every: 300 };
+
+  // Live video and a joystick. Unlike the other cards it is drawn once and then updated in place: a redraw would restart
+  // the video and take the joystick out of the user's hand.
+  class MovaControlCard extends MovaStationCard {
+    _want = null; // {velocity, rotation} while the robot is asked to move
+    _keys = new Set();
+
+    static getConfigForm() {
+      return {
+        schema: [{ name: "entity", required: true, selector: { entity: { domain: "vacuum" } } }, { name: "camera", selector: { entity: { domain: "camera" } } }],
+        computeLabel: (s) => ({ entity: "Vacuum", camera: "Live camera" })[s.name],
+      };
+    }
+
+    setConfig(config) {
+      if (config?.camera !== undefined && !/^camera\./.test(config.camera)) throw new Error("'camera' is the entity of the robot's live video, e.g. camera.mova_camera");
+      super.setConfig(config);
+    }
+
+    getCardSize() { return 9; }
+
+    set hass(hass) {
+      super.hass = hass;
+      if (this._video) this._video.hass = hass;
+    }
+
+    connectedCallback() {
+      this._away = () => { if (document.hidden) this._leave(); };
+      this._blur = () => this._release();
+      document.addEventListener("visibilitychange", this._away);
+      window.addEventListener("blur", this._blur);
+      this._watch();
+    }
+    disconnectedCallback() {
+      document.removeEventListener("visibilitychange", this._away);
+      window.removeEventListener("blur", this._blur);
+      this._seen?.disconnect();
+      this._leave();
+    }
+    // Scrolled or swiped away: no video and no driving unseen.
+    _watch() {
+      this._seen?.disconnect();
+      const box = this.shadowRoot?.querySelector(".c-video");
+      if (!box || !this.isConnected) return;
+      this._seen = new IntersectionObserver((e) => { if (!e[e.length - 1].isIntersecting) this._leave(); });
+      this._seen.observe(box);
+    }
+    _leave() { this._release(); this._videoOff(); }
+
+    _ids() {
+      return [this._config.entity, this._id("sensor", "state"), this._id("sensor", "battery_level"), this._id("sensor", "self_wash_base_status"),
+        this._id("switch", "video_fill_light_auto"), this._id("number", "video_fill_light"), this._camera()].filter(Boolean);
+    }
+
+    // The `camera` option, else the generic camera the user made for the robot (docs/DASHBOARD.md).
+    _camera() {
+      if (this._config.camera) return this._config.camera;
+      const all = Object.values(this._hass?.entities || {}).filter((e) => e.platform === "generic" && e.entity_id?.startsWith("camera."));
+      const mova = all.filter((e) => /mova/i.test(`${e.entity_id} ${this._st(e.entity_id)?.attributes.friendly_name}`));
+      return (mova.length ? mova : all).length === 1 ? (mova[0] || all[0]).entity_id : null;
+    }
+
+    // Why the robot cannot be driven now, or "". The add-on refuses the same cases.
+    _blocked() {
+      const vac = this._st(this._config.entity), state = this._st(this._id("sensor", "state"))?.state;
+      const wash = this._st(this._id("sensor", "self_wash_base_status"))?.state;
+      if (vac.state === "unavailable") return "The robot is offline";
+      if (vac.state === "error") return "The robot reports an error";
+      if (wash === "drying") return "The station is drying the mop";
+      if (wash === "washing" || wash === "clean_add_water") return "The station is washing the mop";
+      const driving = Date.now() - (this._moved || 0) < 8000; // the robot's states follow a drive one by one, so "cleaning" may come first
+      if (vac.state === "cleaning" && state !== "remote_control" && !driving) return "Pause or stop the clean to drive";
+      if (vac.state === "returning") return "Stop the robot to drive";
+      return "";
+    }
+
+    _toast(message) { this.dispatchEvent(new CustomEvent("hass-notification", { bubbles: true, composed: true, detail: { message } })); }
+    _service(domain, service, data) {
+      return Promise.resolve(this._hass.callService(domain, service, data)).catch((err) => this._toast(`${domain}.${service} failed: ${err?.message || err}`));
+    }
+
+    // --- driving
+    _step(velocity, rotation) {
+      if (velocity || rotation) this._moved = Date.now();
+      return this._service("vacuum", "send_command", { entity_id: this._config.entity, command: "remote_control_move_step", params: { rotation, velocity } });
+    }
+
+    // x to the right and y forward, -1..1. The robot needs the command again and again; silence stops it (add-on: 2.5 s).
+    _drive(x, y) {
+      const axis = (n) => (Math.abs(n) < DRIVE.dead ? 0 : Math.max(-1, Math.min(1, n)));
+      const velocity = Math.round(axis(y) * DRIVE.velocity), rotation = Math.round(-axis(x) * DRIVE.rotation) || 0; // positive turns left
+      if (this._blocked() || (!velocity && !rotation)) { this._halt(); return; }
+      const first = !this._want;
+      this._want = { velocity, rotation };
+      if (!first) return;
+      clearTimeout(this._again);
+      let open = 0; // calls Home Assistant has not answered: on a slow link, skip rather than queue old moves
+      const tick = () => {
+        if (open > 1) return;
+        open += 1;
+        this._step(this._want.velocity, this._want.rotation).finally(() => { open -= 1; });
+      };
+      tick();
+      this._timer = setInterval(tick, DRIVE.every);
+    }
+
+    _halt() {
+      if (!this._want) return;
+      this._want = null;
+      clearInterval(this._timer);
+      this._step(0, 0);
+      // Once more: the add-on before 0.3.26 drops a stop within a second of the last one.
+      this._again = setTimeout(() => { if (!this._want) this._step(0, 0); }, 1100);
+    }
+
+    _knob(x, y) {
+      const knob = this.shadowRoot.querySelector(".c-knob");
+      if (knob) knob.style.transform = `translate(${x * 100}%, ${-y * 100}%)`;
+    }
+    _release() {
+      this._pointer = null;
+      this._keys.clear();
+      this._halt();
+      if (this.shadowRoot) this._knob(0, 0);
+    }
+
+    _pad(pad) {
+      const move = (e) => {
+        const r = pad.getBoundingClientRect(), reach = r.width / 2 * 0.62;
+        let x = (e.clientX - r.left - r.width / 2) / reach, y = -(e.clientY - r.top - r.height / 2) / reach;
+        const far = Math.hypot(x, y);
+        if (far > 1) { x /= far; y /= far; }
+        this._knob(x, y);
+        this._drive(x, y);
+      };
+      pad.addEventListener("pointerdown", (e) => {
+        if (this._pointer != null || e.button || pad.getAttribute("aria-disabled") === "true") return;
+        this._pointer = e.pointerId;
+        pad.setPointerCapture(e.pointerId);
+        pad.focus({ preventScroll: true });
+        move(e);
+      });
+      pad.addEventListener("pointermove", (e) => { if (e.pointerId === this._pointer) move(e); });
+      for (const end of ["pointerup", "pointercancel", "lostpointercapture"]) {
+        pad.addEventListener(end, (e) => { if (e.pointerId === this._pointer) this._release(); });
+      }
+      pad.addEventListener("contextmenu", (e) => e.preventDefault());
+      const keys = () => {
+        const on = (k) => (this._keys.has(k) ? 1 : 0), x = on("ArrowRight") - on("ArrowLeft"), y = on("ArrowUp") - on("ArrowDown");
+        this._knob(x * 0.7, y * 0.7);
+        this._drive(x * 0.7, y * 0.7);
+      };
+      pad.addEventListener("keydown", (e) => {
+        if (!/^Arrow/.test(e.key)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (e.repeat || pad.getAttribute("aria-disabled") === "true") return;
+        this._keys.add(e.key);
+        keys();
+      });
+      pad.addEventListener("keyup", (e) => { if (this._keys.delete(e.key)) keys(); });
+      pad.addEventListener("blur", () => this._release());
+    }
+
+    // --- video: Home Assistant's own camera picture, so it picks the fastest way it has (WebRTC, else HLS)
+    async _videoOn() {
+      const camera = this._camera();
+      if (this._video || this._loading || !camera) return;
+      const mine = this._loading = {};
+      this._render();
+      try {
+        const helpers = await window.loadCardHelpers();
+        const video = helpers.createCardElement({ type: "picture-entity", entity: camera, camera_view: "live", aspect_ratio: "9:5",
+          show_name: false, show_state: false, tap_action: { action: "none" }, hold_action: { action: "none" } });
+        if (this._loading !== mine) return; // left in the meantime
+        video.hass = this._hass;
+        this._video = video;
+        this.shadowRoot.querySelector(".c-live").replaceChildren(video);
+      } catch (err) {
+        this._toast(`The video did not open: ${err?.message || err}`);
+      }
+      if (this._loading === mine) this._loading = null;
+      this._render();
+    }
+    _videoOff() {
+      this._loading = null;
+      if (!this._video) return;
+      this._video.remove();
+      this._video = null;
+      this._render();
+    }
+
+    _onClick(e) {
+      const el = e.target.closest("[data-action]");
+      if (!el || el.disabled) return;
+      const entity_id = this._config.entity, auto = this._id("switch", "video_fill_light_auto");
+      switch (el.dataset.action) {
+        case "video": if (this._video) this._videoOff(); else this._videoOn(); break;
+        case "stop": this._release(); this._service("vacuum", "stop", { entity_id }); break;
+        case "dock": this._release(); this._service("vacuum", "return_to_base", { entity_id }); break;
+        case "find": this._service("vacuum", "locate", { entity_id }); break;
+        case "light": this._service("switch", el.classList.contains("on") ? "turn_off" : "turn_on", { entity_id: auto }); break;
+        default: super._onClick(e);
+      }
+    }
+
+    _render() {
+      const root = this.shadowRoot;
+      if (!root || !this._config) return;
+      const vac = this._hass && this._st(this._config.entity), style = `<style>${STYLE}${CONTROL_STYLE}</style>`;
+      if (!vac) {
+        this._release();
+        this._built = false;
+        paint(root, `${style}<ha-card>${this._hass ? `<div class="pad warn">Entity not found: ${esc(this._config.entity)}</div>` : `<div class="pad">Loading…</div>`}</ha-card>`);
+        return;
+      }
+      const name = this._config.title ?? "Control";
+      if (!this._built) {
+        this._built = true;
+        paint(root, `${style}<ha-card>
+          <div class="head"><div class="title"><span class="name"></span></div></div>
+          <div class="status"><div class="big"></div><div class="sub"><span class="when"></span></div></div>
+          <div class="c-video"><div class="c-live"></div><button class="c-start" data-action="video"></button>
+            <button class="c-end" data-action="video" aria-label="Stop the video" title="Stop the video">${icon("close", 20)}</button></div>
+          <div class="c-pad" tabindex="0" role="application" aria-label="Joystick: drag, or hold the arrow keys, to drive">
+            ${["up", "right", "down", "left"].map((d) => `<span class="c-dir ${d}">${icon("chevron", 24)}</span>`).join("")}<span class="c-knob"></span></div>
+          <div class="actions">
+            <button class="big-btn" data-action="stop">${icon("stop")}<span>Stop</span></button>
+            <button class="big-btn" data-action="dock">${icon("dock")}<span>Dock</span></button>
+            <button class="big-btn" data-action="find">${icon("speaker")}<span>Find</span></button></div>
+          <div class="c-light"><div class="toggle-row"><span>Automatic camera light</span><button class="switch" role="switch" data-action="light" aria-label="Automatic camera light"><span></span></button></div>
+            <label class="toggle-row"><span>Brightness</span><input type="range" min="40" max="100" aria-label="Camera light brightness"></label></div>
+        </ha-card>`);
+        this._pad(root.querySelector(".c-pad"));
+        root.querySelector(".c-light input").addEventListener("change", (e) =>
+          this._service("number", "set_value", { entity_id: this._id("number", "video_fill_light"), value: Number(e.target.value) }));
+        this._watch();
+      }
+      const q = (s) => root.querySelector(s), blocked = this._blocked(), camera = this._camera(), cam = camera && this._st(camera);
+      if (blocked) this._release();
+      const battery = this._st(this._id("sensor", "battery_level"));
+      q(".head").hidden = !name;
+      q(".name").textContent = name;
+      q(".big").textContent = blocked ? pretty(vac.state) : "Ready to drive";
+      q(".when").textContent = [blocked || "Let go of the joystick to stop", usable(battery) ? `${battery.state}%` : ""].filter(Boolean).join(" · ");
+      q(".c-pad").setAttribute("aria-disabled", String(!!blocked));
+      const why = !camera ? "Set the live camera in this card's options" : !cam ? `Camera not found: ${camera}` : "";
+      const start = q(".c-start"), text = why || (this._loading ? "Opening…" : "Start video");
+      start.hidden = !!this._video;
+      start.disabled = !!why || !!this._loading;
+      if (start.dataset.text !== text) {
+        start.dataset.text = text;
+        start.innerHTML = `${this._loading ? SPINNER : icon(why ? "alert" : "play", 28)}<span>${esc(text)}</span>`;
+      }
+      q(".c-end").hidden = !this._video;
+      q('[data-action="stop"]').disabled = q('[data-action="find"]').disabled = vac.state === "unavailable";
+      q('[data-action="dock"]').disabled = ["docked", "returning", "unavailable"].includes(vac.state);
+      const auto = this._st(this._id("switch", "video_fill_light_auto")), level = this._st(this._id("number", "video_fill_light"));
+      q(".c-light").hidden = !this._video || !usable(auto); // the robot has the light only during live video
+      q(".c-light .switch").classList.toggle("on", auto?.state === "on");
+      q(".c-light .switch").setAttribute("aria-checked", String(auto?.state === "on"));
+      q(".c-light label").hidden = !usable(level);
+      const range = q(".c-light input");
+      if (usable(level) && root.activeElement !== range) range.value = level.state;
+    }
+  }
+
+  const CONTROL_STYLE = `
+    [hidden] { display: none !important; }
+    .c-video { position: relative; margin-top: 18px; aspect-ratio: 9 / 5; border-radius: 16px; overflow: hidden; background: #16181b; color: #fff; }
+    .c-live { position: absolute; inset: 0; --ha-card-border-radius: 0; --ha-card-border-width: 0; --ha-card-box-shadow: none; --ha-card-background: transparent; }
+    .c-start { all: unset; box-sizing: border-box; position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+               padding: 16px; text-align: center; cursor: pointer; font-size: 15px; font-weight: 500; }
+    .c-start:disabled { cursor: default; opacity: .75; }
+    .c-start:focus-visible { outline: 2px solid var(--mvc-accent); outline-offset: -4px; border-radius: 16px; }
+    .c-end { all: unset; position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; cursor: pointer;
+             line-height: 0; color: #fff; background: rgba(0,0,0,.5); }
+    .c-end:focus-visible { outline: 2px solid #fff; }
+    .c-pad { position: relative; width: 190px; height: 190px; margin: 20px auto 0; border-radius: 50%; background: var(--mvc-btn-bg); cursor: grab;
+             touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+    .c-pad:active { cursor: grabbing; }
+    .c-pad:focus-visible { outline: 2px solid var(--mvc-accent); outline-offset: 3px; }
+    .c-pad[aria-disabled="true"] { opacity: .45; cursor: default; }
+    .c-knob { position: absolute; left: 50%; top: 50%; width: 60px; height: 60px; margin: -30px; border-radius: 50%; background: var(--mvc-accent); box-shadow: 0 2px 8px rgba(0,0,0,.25); pointer-events: none; }
+    .c-dir { position: absolute; line-height: 0; color: var(--mvc-muted); pointer-events: none; }
+    .c-dir.up { top: 10px; left: 83px; transform: rotate(180deg); } .c-dir.down { bottom: 10px; left: 83px; }
+    .c-dir.left { left: 10px; top: 83px; transform: rotate(90deg); } .c-dir.right { right: 10px; top: 83px; transform: rotate(-90deg); }
+    .c-light { display: flex; flex-direction: column; gap: 14px; margin-top: 18px; padding: 14px 16px; border-radius: 16px; background: var(--mvc-btn-bg); }
+    .c-light .toggle-row { display: flex; gap: 16px; } .c-light input { flex: 1; min-width: 0; max-width: 60%; accent-color: var(--mvc-accent); }
+    .actions .big-btn { min-width: 0; padding: 0 8px; } .actions .big-btn:disabled { opacity: .45; cursor: default; }
+  `;
+
   const PAGES = { // `cards` option: [element, button text, icon]
     cleaning: ["mova-vacuum-card", "Cleaning", "robot"],
     station: ["mova-station-card", "Station", "dock"],
     history: ["mova-history-card", "History", "clock"],
+    settings: ["mova-settings-card", "Settings", "tune"],
+    control: ["mova-control-card", "Control", "joystick"],
   };
 
   // The cards one at a time in one frame: swipe sideways or press a button. All pages are as tall as the tallest, so
@@ -1640,8 +2463,9 @@
           { name: "entity", required: true, selector: { entity: { domain: "vacuum" } } },
           { name: "cards", selector: { select: { multiple: true, reorder: true, mode: "dropdown",
             options: Object.entries(PAGES).map(([value, [, label]]) => ({ value, label })) } } },
+          { name: "camera", selector: { entity: { domain: "camera" } } },
         ],
-        computeLabel: (s) => ({ entity: "Vacuum", cards: "Cards, in this order" })[s.name],
+        computeLabel: (s) => ({ entity: "Vacuum", cards: "Cards, in this order", camera: "Live camera, for the control page" })[s.name],
       };
     }
 
@@ -1740,11 +2564,13 @@
     ha-card { overflow: hidden; color: var(--primary-text-color, #1c1c1c); }
     .bar { display: flex; gap: 4px; margin: 12px 12px 0; padding: 4px; border-radius: 14px; background: var(--secondary-background-color, #f1f1f1); }
     .bar[hidden] { display: none; }
+    .bar { container-type: inline-size; }
     .bar button { all: unset; box-sizing: border-box; flex: 1 1 0; min-width: 0; min-height: 40px; display: flex; align-items: center; justify-content: center; gap: 6px;
                   padding: 4px 6px; border-radius: 10px; cursor: pointer; font-size: 15px; color: var(--secondary-text-color, #6b6b6b); transition: background .2s, color .2s; }
     .bar svg { flex: none; }
     .bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .bar button[aria-selected="true"] { background: var(--card-background-color, #fff); color: var(--primary-text-color, #1c1c1c); font-weight: 500; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+    @container (max-width: 440px) { .bar button:first-child:nth-last-child(n + 4), .bar button:first-child:nth-last-child(n + 4) ~ button { flex-direction: column; gap: 2px; font-size: 12px; padding: 6px 2px; } }
     .bar button:focus-visible { outline: 2px solid var(--primary-color, #03a9f4); }
     .track { display: flex; direction: ltr; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
     .track::-webkit-scrollbar { display: none; }
@@ -1757,7 +2583,12 @@
   if (!customElements.get("mova-station-card")) customElements.define("mova-station-card", MovaStationCard);
   if (!customElements.get("mova-history-card")) customElements.define("mova-history-card", MovaHistoryCard);
   if (!customElements.get("mova-swipe-card")) customElements.define("mova-swipe-card", MovaSwipeCard);
+  if (!customElements.get("mova-settings-card")) customElements.define("mova-settings-card", MovaSettingsCard);
+  if (!customElements.get("mova-control-card")) customElements.define("mova-control-card", MovaControlCard);
   window.customCards = window.customCards || [];
+  if (!window.customCards.some((c) => c.type === "mova-control-card")) {
+    window.customCards.push({ type: "mova-control-card", name: "MOVA control", description: "Live video and a joystick to drive the robot (MOVA Local)." });
+  }
   if (!window.customCards.some((c) => c.type === "mova-vacuum-card")) {
     window.customCards.push({ type: "mova-vacuum-card", name: "MOVA vacuum", description: "Clean rooms, pick mode and intensities (MOVA Local)." });
   }
@@ -1770,8 +2601,11 @@
   if (!window.customCards.some((c) => c.type === "mova-overview-card")) {
     window.customCards.push({ type: "mova-overview-card", name: "MOVA overview", description: "Cleaning and station with the history beside them (MOVA Local)." });
   }
+  if (!window.customCards.some((c) => c.type === "mova-settings-card")) {
+    window.customCards.push({ type: "mova-settings-card", name: "MOVA settings", description: "Scheduled cleans and the robot's settings (MOVA Local)." });
+  }
   if (!window.customCards.some((c) => c.type === "mova-swipe-card")) {
-    window.customCards.push({ type: "mova-swipe-card", name: "MOVA swipe", description: "Cleaning, station and history in one card, to swipe or switch by button (MOVA Local)." });
+    window.customCards.push({ type: "mova-swipe-card", name: "MOVA swipe", description: "Cleaning, station, history, settings and control in one card, to swipe or switch by button (MOVA Local)." });
   }
   console.info(`%c MOVA-VACUUM-CARD %c ${VERSION} `, "background:#222;color:#fff", "");
 })();

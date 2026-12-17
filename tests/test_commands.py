@@ -403,6 +403,20 @@ def test_remote_zero_step_never_dropped_and_drops_a_waiting_step(tmp_path, monke
     drive_rooms(tmp_path, {}, body)
 
 
+def test_remote_second_stop_within_a_second_is_sent(tmp_path, monkeypatch):
+    monkeypatch.setattr(commands, "randrange", lambda n: 7)
+    monkeypatch.setattr(commands, "WATCHDOG", 5.0)
+
+    async def body(robot, cmd):
+        for v in (100, 0, 0, 150, 0):
+            cmd.send_command(json.dumps({"command": "remote_control_move_step", "rotation": 0, "velocity": v}).encode())
+            await asyncio.sleep(0.12)
+        await asyncio.sleep(0.25)
+        assert robot.calls == [step(100, 0, "true", 7), step(0, 0, "false", 7),  # the repeated stop goes out once
+                               step(150, 0, "false", 7), step(0, 0, "false", 7)]  # the one after a new move too
+    drive_rooms(tmp_path, {}, body)
+
+
 def test_remote_watchdog_sends_one_stop(tmp_path, monkeypatch):
     monkeypatch.setattr(commands, "randrange", lambda n: 7)
     monkeypatch.setattr(commands, "WATCHDOG", 0.6)
